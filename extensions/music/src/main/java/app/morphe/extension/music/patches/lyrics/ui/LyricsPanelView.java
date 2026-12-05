@@ -66,6 +66,7 @@ import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -83,6 +84,8 @@ import app.morphe.extension.music.patches.lyrics.LyricsManager;
 import app.morphe.extension.music.patches.lyrics.LyricsMatch;
 import app.morphe.extension.music.patches.lyrics.LyricsPresentation;
 import app.morphe.extension.music.patches.lyrics.SkipSegments;
+import app.morphe.extension.music.patches.lyrics.derive.LyricsAiEndpointConfig;
+import app.morphe.extension.music.patches.lyrics.derive.LyricsAiEndpointConfig.Feature;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsRomanizer;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsTranslator;
 import app.morphe.extension.music.patches.lyrics.derive.ProcessingProviders;
@@ -326,6 +329,11 @@ public final class LyricsPanelView extends FrameLayout
      * Views are {@code null} where the line has no agent label, indexing alongside {@link #lineViews}.
      */
     private final List<TextView> agentTags = new ArrayList<>();
+
+    private boolean isDuetSong;
+    private int appliedDuetSideInset = -1;
+    private int appliedLeftShift = Integer.MIN_VALUE;
+    private int appliedRightShift = Integer.MIN_VALUE;
 
     private final List<List<WordTiming>> lineWordSpans = new ArrayList<>();
     private final List<List<WordTiming>> lineReadingSpans = new ArrayList<>();
@@ -615,6 +623,10 @@ public final class LyricsPanelView extends FrameLayout
             if (bottom - top != oldBottom - oldTop) {
                 updateLinesContainerPadding();
             }
+            if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) {
+                post(this::refreshRowGeometry);
+                post(this::invalidateLineWidths);
+            }
         });
         final Runnable refreshFooterPadding = () -> {
             if (isAttachedToWindow() && scrollView.getHeight() > 0) {
@@ -631,6 +643,12 @@ public final class LyricsPanelView extends FrameLayout
         };
         creditView.addOnLayoutChangeListener(footerContentLayoutListener);
         footerView.addOnLayoutChangeListener(footerContentLayoutListener);
+        linesContainer.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) {
+                post(this::refreshRowGeometry);
+                post(this::invalidateLineWidths);
+            }
+        });
         scrollView.addView(linesContainer, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT,
                 LayoutParams.WRAP_CONTENT));
@@ -937,7 +955,100 @@ public final class LyricsPanelView extends FrameLayout
         if (h > 0) {
             updateLinesContainerPadding();
         }
+        if (w != oldw || h != oldh) {
+            post(this::refreshRowGeometry);
+            post(this::invalidateLineWidths);
+        }
         fullscreenController.onSizeChanged();
+    }
+
+    void onContainerGeometryChanged() {
+        post(this::refreshRowGeometry);
+        post(this::invalidateLineWidths);
+    }
+
+    private void invalidateLineWidths() {
+        for (TextView view : lineViews) {
+            if (view instanceof LyricsLineView llv) {
+                llv.invalidateForPanelSizeChange();
+            }
+        }
+    }
+
+    private void refreshRowGeometry() {
+        if (lineRows.isEmpty()) {
+            return;
+        }
+        final boolean centerMode = Settings.isAlignmentCenter();
+        final int leftShift;
+        final int rightShift;
+        if (centerMode) {
+            leftShift = 0;
+            rightShift = 0;
+        } else {
+            final int[] panelLoc = new int[2];
+            final int[] containerLoc = new int[2];
+            getLocationInWindow(panelLoc);
+            linesContainer.getLocationInWindow(containerLoc);
+            final LyricsLayoutCalc.ContainerShifts shifts = LyricsLayoutCalc.containerShifts(
+                    panelLoc[0], panelLoc[0] + getWidth(),
+                    containerLoc[0], containerLoc[0] + linesContainer.getWidth());
+            leftShift = shifts.left();
+            rightShift = shifts.right();
+        }
+        final boolean duet = isDuetSong && !centerMode;
+        final int inset = duet ? currentDuetSideInset() : 0;
+        if (leftShift == appliedLeftShift && rightShift == appliedRightShift
+                && inset == appliedDuetSideInset) {
+            return;
+        }
+        appliedLeftShift = leftShift;
+        appliedRightShift = rightShift;
+        appliedDuetSideInset = inset;
+        final Set<View> seenRows = Collections.newSetFromMap(new IdentityHashMap<View, Boolean>());
+        for (int i = 0; i < lineRows.size() && i < lineViews.size() && i < agentTags.size(); i++) {
+            final View rowView = lineRows.get(i);
+            if (!(rowView instanceof LinearLayout row) || !seenRows.add(row)) {
+                continue;
+            }
+            final TextView lineView = lineViews.get(i);
+            final boolean right = lineView instanceof LyricsLineView llv && llv.isRightAligned();
+            final boolean centered = centerMode
+                    || (lineView instanceof LyricsLineView llv2 && llv2.isCentered());
+            applyDuetRowPadding(row, right, centered || !duet, inset);
+            if (row.getLayoutParams() instanceof LinearLayout.LayoutParams lp) {
+                if (lp.leftMargin != -leftShift || lp.rightMargin != -rightShift) {
+                    lp.leftMargin = -leftShift;
+                    lp.rightMargin = -rightShift;
+                    row.setLayoutParams(lp);
+                }
+            }
+            final TextView agentTag = agentTags.get(i);
+            if (agentTag != null && agentTag.getLayoutParams() instanceof FrameLayout.LayoutParams lp) {
+                applyAgentTagMargins(lp, right, centered || !duet, inset);
+                agentTag.setLayoutParams(lp);
+            }
+        }
+    }
+
+    private int currentDuetSideInset() {
+        int width = getWidth();
+        if (width <= 0) {
+            width = getResources().getDisplayMetrics().widthPixels;
+        }
+        return LyricsLayoutCalc.duetSideInsetPx(width, Dim.dp(36));
+    }
+
+    private static void applyDuetRowPadding(LinearLayout row, boolean isRightAligned,
+                                            boolean centered, int inset) {
+        final int side = centered ? 0 : inset;
+        row.setPadding(isRightAligned ? side : 0, Dim.dp(2), isRightAligned ? 0 : side, Dim.dp(2));
+    }
+
+    private static void applyAgentTagMargins(FrameLayout.LayoutParams lp, boolean isRightAligned,
+                                             boolean centered, int inset) {
+        lp.leftMargin = !centered && isRightAligned ? -inset : 0;
+        lp.rightMargin = !centered && !isRightAligned ? -inset : 0;
     }
 
     /** Touches this close around the view also count as on it. */
@@ -2012,6 +2123,11 @@ public final class LyricsPanelView extends FrameLayout
         final int generation = buildGeneration.get();
         LineRowBuilder rows = new LineRowBuilder(newLyrics, contentInBuild, preserveHidePosition,
                 prevCount, prevViews, prevSpans, prevActiveSet, prevHighlighted);
+        isDuetSong = rows.isDuetSong;
+        appliedDuetSideInset = -1;
+        appliedLeftShift = Integer.MIN_VALUE;
+        appliedRightShift = Integer.MIN_VALUE;
+        post(this::refreshRowGeometry);
         onlyModeState.setBuilt(rows.onlySnap);
         lastBuiltInPlaceSignature = (rows.onlySnap == OnlyModeState.Mode.NONE && !contentInBuild)
                 ? currentInPlaceSignature(newLyrics) : null;
@@ -2129,8 +2245,7 @@ public final class LyricsPanelView extends FrameLayout
                 }
             }
             isDuetSong = duet;
-            duetSideInset = Math.max(Dim.dp(36),
-                    (int) (context.getResources().getDisplayMetrics().widthPixels * 0.18f));
+            duetSideInset = currentDuetSideInset();
         }
 
         /** Adds the view of a line, to a row of its own or to its lead line's row. */
@@ -2391,15 +2506,7 @@ public final class LyricsPanelView extends FrameLayout
 
         final boolean centeredForLayout = Settings.isAlignmentCenter()
                 || (!Settings.isAlignmentSameSide() && line.isCentered());
-        if (isDuetSong && !centeredForLayout) {
-            if (isRightAligned) {
-                lineRow.setPadding(duetSideInset, Dim.dp(2), 0, Dim.dp(2));
-            } else {
-                lineRow.setPadding(0, Dim.dp(2), duetSideInset, Dim.dp(2));
-            }
-        } else {
-            lineRow.setPadding(0, Dim.dp(2), 0, Dim.dp(2));
-        }
+        applyDuetRowPadding(lineRow, isRightAligned, !isDuetSong || centeredForLayout, duetSideInset);
         return lineRow;
     }
 
@@ -2418,13 +2525,7 @@ public final class LyricsPanelView extends FrameLayout
         }
         if (agentTag != null) {
             FrameLayout.LayoutParams lp = tagLayoutParams(!isRightAligned);
-            if (duetSideInset > 0) {
-                if (isRightAligned) {
-                    lp.leftMargin = -duetSideInset;
-                } else {
-                    lp.rightMargin = -duetSideInset;
-                }
-            }
+            applyAgentTagMargins(lp, isRightAligned, duetSideInset == 0, duetSideInset);
             tagRow.addView(agentTag, lp);
         }
         lineRow.addView(tagRow, tagRowLayoutParams(i, showSection));
@@ -3743,15 +3844,19 @@ public final class LyricsPanelView extends FrameLayout
     }
 
     private static String translateCacheSignature() {
+        final LyricsAiEndpointConfig.Endpoint endpoint =
+                LyricsAiEndpointConfig.effective(Feature.TRANSLATION);
         return Settings.LYRICS_TRANSLATION_PROVIDERS.get()
                 + '|' + LyricsRequests.translationLanguage()
-                + '|' + Settings.LYRICS_AI_BASE_URL.get()
-                + '|' + Settings.LYRICS_AI_MODEL.get()
+                + '|' + endpoint.baseUrl()
+                + '|' + endpoint.model()
                 + '|' + Settings.LYRICS_AI_TRANSLATION_PROMPT.get()
                 + '|' + (Settings.LYRICS_DEEPL_API_KEY.get().isEmpty() ? 0 : 1);
     }
 
     private static String romanizeCacheSignature() {
+        final LyricsAiEndpointConfig.Endpoint endpoint =
+                LyricsAiEndpointConfig.effective(Feature.ROMANIZATION);
         return Settings.LYRICS_ROMANIZATION_PROVIDERS.get()
                 + '|' + LyricsRequests.romanizationLanguage()
                 + '|' + Settings.LYRICS_RUBY_LANGUAGE.get()
@@ -3761,8 +3866,8 @@ public final class LyricsPanelView extends FrameLayout
                 + '|' + RubyGenerator.activeJapaneseDictionaryName()
                 + '|' + RimeDictionaryStore.isActive()
                 + '|' + RimeDictionaryStore.isReady()
-                + '|' + Settings.LYRICS_AI_BASE_URL.get()
-                + '|' + Settings.LYRICS_AI_MODEL.get()
+                + '|' + endpoint.baseUrl()
+                + '|' + endpoint.model()
                 + '|' + Settings.LYRICS_AI_ROMANIZATION_PROMPT.get()
                 + '|' + Settings.LYRICS_AI_RUBY_PROMPT.get();
     }

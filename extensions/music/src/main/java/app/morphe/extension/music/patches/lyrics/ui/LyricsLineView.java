@@ -235,6 +235,7 @@ final class LyricsLineView extends TextView {
     }
 
     private final LyricsFit.FittedState fittedState = new LyricsFit.FittedState();
+    private int lastContentWidthPx = -1;
 
     int transStart = -1;
     int transEnd = -1;
@@ -1121,6 +1122,10 @@ final class LyricsLineView extends TextView {
             setPivotX(computeLinePivotX(w));
             setPivotY(h * 0.5f);
         }
+        if (w != oldw || h != oldh) {
+            invalidateReadingLayouts(w - getPaddingLeft() - getPaddingRight());
+            invalidate();
+        }
     }
 
     @Override
@@ -1478,7 +1483,6 @@ final class LyricsLineView extends TextView {
             final float x = touchX - textOriginX();
             final float y = touchY - textOriginY();
 
-            // Translation region: whole translation, unchanged.
             StaticLayout tLayout = syllables.transLayout;
             if (tLayout != null && (syllables.transTopY == 0
                     ? y < tLayout.getHeight()
@@ -1514,7 +1518,6 @@ final class LyricsLineView extends TextView {
                     syllables.animatorRomArgKey, syllables.mainText)
                     : null;
 
-            // Ruby region: above the main text.
             if (y < syllables.mainTopY + syllables.extraRubyHeightPx) {
                 String ruby = syl.syllable().ruby();
                 if ((ruby == null || ruby.isEmpty()) && syllables.rawWordsKey != null
@@ -1526,7 +1529,6 @@ final class LyricsLineView extends TextView {
                 }
             }
 
-            // Romaji region: below the main text.
             if (y >= syllables.mainTopY + syllables.extraRubyHeightPx + syllables.mainLayoutHeight) {
                 String romaji = (resolvedRomaji != null && sylIdx < resolvedRomaji.length)
                         ? resolvedRomaji[sylIdx] : null;
@@ -1542,7 +1544,6 @@ final class LyricsLineView extends TextView {
                 }
             }
 
-            // Main text region: just this syllable's characters.
             int start = syl.startOffset();
             int end = syl.endOffset();
             String mainText = syllables.mainText;
@@ -1811,6 +1812,10 @@ final class LyricsLineView extends TextView {
         return Math.min(probe, clusters.length - 1);
     }
 
+    private int contentWidthPx() {
+        return Math.max(1, getWidth() - getPaddingLeft() - getPaddingRight());
+    }
+
     private int textOriginX() {
         return getCompoundPaddingLeft();
     }
@@ -1854,7 +1859,7 @@ final class LyricsLineView extends TextView {
         if (firstLine > lastLine || alpha <= 0) {
             return;
         }
-        final int contentWidth = layout.getWidth();
+        final int contentWidth = Math.min(layout.getWidth(), contentWidthPx());
         if (contentWidth <= 0) {
             return;
         }
@@ -1969,7 +1974,8 @@ final class LyricsLineView extends TextView {
                     if (transformed) {
                         float scale = REGION_CLOSED_SCALE + (1f - REGION_CLOSED_SCALE) * scaleProg;
                         float slideY = (runAboveMain ? 1f : -1f) * REGION_SLIDE_FACTOR * runH * (1f - scaleProg);
-                        float pivotX = isRightAligned ? layout.getWidth() : (isCentered() ? layout.getWidth() * 0.5f : 0f);
+                        final int pivotWidth = Math.min(layout.getWidth(), contentWidthPx());
+                        float pivotX = isRightAligned ? pivotWidth : (isCentered() ? pivotWidth * 0.5f : 0f);
                         float pivotY = runAboveMain ? runBottom : runTop;
                         canvas.save();
                         canvas.translate(0f, slideY);
@@ -2001,7 +2007,7 @@ final class LyricsLineView extends TextView {
     }
 
     private void drawExitingOverlaysForBaseLayout(Canvas canvas, Layout layout, float contentNow, boolean hasWordSweep) {
-        final int widthPx = layout.getWidth();
+        final int widthPx = Math.min(layout.getWidth(), contentWidthPx());
         if (widthPx <= 0) return;
         final int originX = textOriginX();
         final int originY = textOriginY();
@@ -2026,7 +2032,8 @@ final class LyricsLineView extends TextView {
                     int topY = layout.getLineBottom(mainLastLn) + Dim.dp(2f);
                     float scale = REGION_CLOSED_SCALE + (1f - REGION_CLOSED_SCALE) * romaScaleProgress;
                     float slideY = -REGION_SLIDE_FACTOR * exRoma.getHeight() * (1f - romaScaleProgress);
-                    float pivotX = isRightAligned ? exRoma.getWidth() : (isCentered ? exRoma.getWidth() * 0.5f : 0f);
+                    final int pivotWidth = Math.min(exRoma.getWidth(), widthPx);
+                    float pivotX = isRightAligned ? pivotWidth : (isCentered ? pivotWidth * 0.5f : 0f);
                     canvas.save();
                     canvas.translate(originX, originY + topY + slideY);
                     canvas.scale(scale, scale, pivotX, 0f);
@@ -2050,7 +2057,8 @@ final class LyricsLineView extends TextView {
                     float scale = REGION_CLOSED_SCALE + (1f - REGION_CLOSED_SCALE) * transScaleProgress;
                     float slideY = (exitingTransBeforeMain ? 1f : -1f)
                             * REGION_SLIDE_FACTOR * exTrans.getHeight() * (1f - transScaleProgress);
-                    float pivotX = isRightAligned ? exTrans.getWidth() : (isCentered ? exTrans.getWidth() * 0.5f : 0f);
+                    final int pivotWidth = Math.min(exTrans.getWidth(), widthPx);
+                    float pivotX = isRightAligned ? pivotWidth : (isCentered ? pivotWidth * 0.5f : 0f);
                     float pivotY = exitingTransBeforeMain ? exTrans.getHeight() : 0f;
                     canvas.save();
                     canvas.translate(originX, originY + topY + translationFlipOffsetY + slideY);
@@ -2083,13 +2091,29 @@ final class LyricsLineView extends TextView {
                 && Settings.isWordAnimSmooth();
     }
 
+    private void invalidateReadingLayouts(int contentWidth) {
+        if (contentWidth == lastContentWidthPx) {
+            return;
+        }
+        lastContentWidthPx = contentWidth;
+        cachedLayout = null;
+        fittedState.width = -1;
+        releaseSyllableCache();
+    }
+
+    void invalidateForPanelSizeChange() {
+        invalidateReadingLayouts(getWidth() - getPaddingLeft() - getPaddingRight());
+        invalidate();
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         final int width = getMeasuredWidth() - getPaddingLeft() - getPaddingRight();
+        invalidateReadingLayouts(width);
         CharSequence text = getText();
         if (width > 0 && Utils.isNotEmpty(text)) {
-            if (!showSyllableRomanization && !rubyActive && secondaryAnimator == null
+            if (secondaryAnimator == null
                     && LyricsFit.applyOrphanFit(this, width, text, fittedState)) {
                 // Not refitted while a background vocal opens, or its text jumps mid-animation.
                 cachedLayout = null;
@@ -2541,8 +2565,6 @@ final class LyricsLineView extends TextView {
             Logger.printException(() -> "LyricsLineView onDraw failure", ex);
         }
     }
-
-    // Word animation & syllable romanization cache backed by WordSweepAnimator and WordAnimationUtils.
 
     private static final class SyllableRomanCache {
         final int widthPx;
@@ -3345,7 +3367,8 @@ final class LyricsLineView extends TextView {
                     : (cache.mainTopY + cache.animator.measuredHeight + Dim.dp(2f));
             float scale = REGION_CLOSED_SCALE + (1f - REGION_CLOSED_SCALE) * romaScaleProgress;
             float slideY = -REGION_SLIDE_FACTOR * romaToDraw.getHeight() * (1f - romaScaleProgress);
-            float pivotX = isRightAligned ? romaToDraw.getWidth() : (isCentered ? romaToDraw.getWidth() * 0.5f : 0f);
+            final int pivotWidth = Math.min(romaToDraw.getWidth(), contentWidthPx());
+            float pivotX = isRightAligned ? pivotWidth : (isCentered ? pivotWidth * 0.5f : 0f);
 
             if (romaBaseAlpha > 0) {
                 final int romaColor = readingRgb | (romaBaseAlpha << 24);
@@ -3392,7 +3415,8 @@ final class LyricsLineView extends TextView {
                            : (cache.totalHeightPx + ((cache.romaLayout == null && !cache.hasSyllableRomanization) ? Dim.dp(8f) : Dim.dp4)));
                 float scale = REGION_CLOSED_SCALE + (1f - REGION_CLOSED_SCALE) * transScaleProgress;
                 float slideY = (transAbove ? 1f : -1f) * REGION_SLIDE_FACTOR * transToDraw.getHeight() * (1f - transScaleProgress);
-                float pivotX = isRightAligned ? transToDraw.getWidth() : (isCentered ? transToDraw.getWidth() * 0.5f : 0f);
+                final int pivotWidth = Math.min(transToDraw.getWidth(), contentWidthPx());
+                float pivotX = isRightAligned ? pivotWidth : (isCentered ? pivotWidth * 0.5f : 0f);
                 float pivotY = transAbove ? transToDraw.getHeight() : 0f;
                 canvas.save();
                 canvas.translate(originX, originY + tTopY + translationFlipOffsetY + slideY);

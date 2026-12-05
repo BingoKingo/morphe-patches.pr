@@ -1140,6 +1140,26 @@ public final class WordAnimationUtils {
                 - unconstrainedResult.getPrimaryHorizontal(safeStart));
     }
 
+    private static int forcedBreakOffset(String text, int lineStart, int sylStart, int sylEnd,
+                                         TextPaint paint, @Nullable Layout unconstrained,
+                                         float budget) {
+        if (sylStart > lineStart) {
+            return sylStart;
+        }
+        int best = -1;
+        for (int[] range : graphemeRanges(text)) {
+            final int boundary = range[0];
+            if (boundary <= lineStart || boundary > sylEnd) {
+                continue;
+            }
+            if (measureMainSpanWidth(text, lineStart, boundary, paint, unconstrained) > budget) {
+                break;
+            }
+            best = boundary;
+        }
+        return best;
+    }
+
     private static FormattedMainText buildFormattedMainText(
             String mainText,
             List<WordTimestamp> words,
@@ -1223,7 +1243,6 @@ public final class WordAnimationUtils {
         Set<Integer> spaceReplaced = new HashSet<>();
 
         float currentLineSlotSum = 0f;
-        int syllablesOnCurrentLine = 0;
         int currentLineStartOffset = 0;
         float breakThreshold = widthPx - fontSizePx * 0.1f;
 
@@ -1239,7 +1258,6 @@ public final class WordAnimationUtils {
                 String gapText = mainText.substring(gs, ge);
                 if (gapText.indexOf('\n') >= 0) {
                     currentLineSlotSum = 0f;
-                    syllablesOnCurrentLine = 0;
                     currentLineStartOffset = sylStart;
                 } else {
                     float gapW = measureMainSpanWidth(mainText, gs, ge, lyricPaint, unconstrainedResult);
@@ -1247,23 +1265,26 @@ public final class WordAnimationUtils {
                 }
             }
 
-            if (syllablesOnCurrentLine > 0 && currentLineSlotSum + slotW > breakThreshold) {
+            if (currentLineSlotSum + slotW > breakThreshold) {
                 Integer breakAt = findSafeBreakOffsetOrNull(mainText, sylStart, currentLineStartOffset);
-                if (breakAt != null && breakAt > 0) {
+                if (breakAt == null || breakAt <= currentLineStartOffset) {
+                    breakAt = forcedBreakOffset(mainText, currentLineStartOffset, sylStart,
+                            Math.min(mainText.length(), syl.endOffset), lyricPaint,
+                            unconstrainedResult, breakThreshold - currentLineSlotSum);
+                }
+                if (breakAt != null && breakAt > currentLineStartOffset
+                        && breakAt < mainText.length()) {
                     breakIndices.add(breakAt);
                     if (breakAt - 1 < mainText.length() && mainText.charAt(breakAt - 1) == ' ') {
                         spaceReplaced.add(breakAt - 1);
                     }
                     currentLineStartOffset = breakAt;
                     currentLineSlotSum = slotW;
-                    syllablesOnCurrentLine = 1;
                 } else {
                     currentLineSlotSum += slotW;
-                    syllablesOnCurrentLine++;
                 }
             } else {
                 currentLineSlotSum += slotW;
-                syllablesOnCurrentLine++;
             }
         }
 
