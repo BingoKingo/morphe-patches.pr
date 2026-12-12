@@ -19,7 +19,6 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -182,13 +181,7 @@ public class NavigationButtonsOrderPreference extends Preference {
                 })
                 .build();
 
-        ScrollView scrollView = new ScrollView(context);
-        scrollView.addView(rows);
-        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
-        scrollParams.bottomMargin = Dim.dp12;
-        dialog.addContent(scrollView, scrollParams);
-
+        dialog.addScrollableContent(rows);
         dialog.show();
     }
 }

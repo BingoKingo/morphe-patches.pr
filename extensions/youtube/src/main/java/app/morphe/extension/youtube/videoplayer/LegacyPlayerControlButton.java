@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import app.morphe.extension.shared.Logger;
-import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.BooleanSetting;
 
@@ -54,13 +53,6 @@ public class LegacyPlayerControlButton {
 
     public static int getTotalUpperButtonCount() {
         return totalUpperButtonCount;
-    }
-
-    /**
-     * Returns the appropriate dialog background color depending on the current theme.
-     */
-    public static int getDialogBackgroundColor() {
-        return ResourceUtils.getColor(Utils.isDarkModeEnabled() ? "yt_black1" : "yt_white1");
     }
 
     private final WeakReference<View> buttonRef;

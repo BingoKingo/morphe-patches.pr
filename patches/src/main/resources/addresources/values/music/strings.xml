@@ -60,13 +60,11 @@ Second \"item\" text"</string>
     <string name="morphe_music_jam_scan_qr">Scan QR</string>
     <string name="morphe_music_jam_invalid_invite">Enter the eight-character code or paste an invitation</string>
     <string name="morphe_music_jam_join_your_jam">Join your Jam</string>
-    <string name="morphe_music_jam_code_clip">Jam code</string>
     <string name="morphe_music_jam_show_qr">Show QR</string>
     <string name="morphe_music_jam_done">Done</string>
     <string name="morphe_music_jam_invite_title">Invite to your Jam</string>
     <string name="morphe_music_jam_invite_message">Scan to join and edit this queue. Ending the Jam revokes the invitation</string>
     <string name="morphe_music_jam_copy_link">Copy link</string>
-    <string name="morphe_music_jam_invitation_clip">Jam invitation</string>
     <string name="morphe_music_jam_reconnecting_toast">Jam is reconnecting; try again shortly</string>
     <string name="morphe_music_jam_added_to_jam">Added to Jam</string>
     <string name="morphe_music_jam_unavailable_toast">Jam is unavailable; the track was not added</string>
@@ -969,7 +967,6 @@ Required cookies: SID, HSID, SSID, SAPISID, __Secure-3PAPISID, __Secure-1PAPISID
     <string name="morphe_music_lyrics_share_photo_failed">Could not load selected image</string>
     <string name="morphe_music_lyrics_share_card_cta">Share card</string>
     <string name="morphe_music_lyrics_copy_text_cta">Copy text</string>
-    <string name="morphe_music_lyrics_share_back">Back to lyric selection</string>
     <string name="morphe_music_lyrics_share_loading_photo">Loading photo...</string>
     <string name="morphe_music_lyrics_share_preparing">Creating card...</string>
     <string name="morphe_music_lyrics_share_color_swatch">Color swatch %s</string>

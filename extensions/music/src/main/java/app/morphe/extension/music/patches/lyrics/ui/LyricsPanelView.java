@@ -13,10 +13,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -30,7 +27,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -708,12 +704,8 @@ public final class LyricsPanelView extends FrameLayout
         creditView.setOnLongClickListener(v -> {
             CharSequence text = creditView.getText();
             if (Utils.isNotEmpty(text)) {
-                ClipboardManager clipboard = (ClipboardManager) getContext()
-                        .getSystemService(Context.CLIPBOARD_SERVICE);
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("songwriters", text.toString()));
-                    Utils.showToastShort(str("morphe_music_lyrics_copied"));
-                }
+                Utils.setClipboard(text.toString());
+                Utils.showToastShort(str("morphe_music_lyrics_copied"));
             }
             return true;
         });
@@ -2840,13 +2832,8 @@ public final class LyricsPanelView extends FrameLayout
             if (textToCopy.isEmpty()) {
                 return false;
             }
-            ClipboardManager clipboard = (ClipboardManager) getContext()
-                    .getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) {
-                clipboard.setPrimaryClip(
-                        ClipData.newPlainText("lyric_line", textToCopy));
-                Utils.showToastShort(str("morphe_music_lyrics_copied"));
-            }
+            Utils.setClipboard(textToCopy);
+            Utils.showToastShort(str("morphe_music_lyrics_copied"));
             return true;
         });
     }
@@ -4369,16 +4356,7 @@ public final class LyricsPanelView extends FrameLayout
 
     /** Opens a URL, such as the source or one carried by a credit line. */
     private void openUrl(@Nullable String url) {
-        try {
-            if (url == null || url.isEmpty()) {
-                return;
-            }
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(intent);
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "openUrl failure", ex);
-        }
+        if (Utils.isNotEmpty(url)) Utils.openLink(url);
     }
 
     /**
@@ -4422,12 +4400,7 @@ public final class LyricsPanelView extends FrameLayout
                 text.append(LyricsPresentation.formatText(textToCopyAt(lines.get(i), i)));
             }
 
-            ClipboardManager clipboard = (ClipboardManager) getContext()
-                    .getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard == null) {
-                return;
-            }
-            clipboard.setPrimaryClip(ClipData.newPlainText("lyrics", text.toString()));
+            Utils.setClipboard(text.toString());
             Utils.showToastShort(str("morphe_music_lyrics_copied"));
             setButtonLabel(copyView, str("morphe_music_lyrics_copied"), true);
             handler.postDelayed(() -> setButtonLabel(copyView, null, false), 1500);
@@ -5221,13 +5194,6 @@ public final class LyricsPanelView extends FrameLayout
     @Override
     public void setDialogSectionButton(@Nullable TextView button) {
         dialogSectionButton = button;
-    }
-
-    @Override
-    public void styleButton(TextView button) {
-        applyButtonStyle(button, null);
-        // Sheet buttons live on a fixed dark surface, so they never follow the custom lyric ink.
-        button.setTextColor(LyricsSheetChrome.DIALOG_BUTTON_TEXT_COLOR);
     }
 
     @Override
