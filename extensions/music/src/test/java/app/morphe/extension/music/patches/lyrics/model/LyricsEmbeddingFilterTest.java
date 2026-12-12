@@ -170,9 +170,7 @@ public class LyricsEmbeddingFilterTest {
                 "一个人看风景一个人拉小提琴", Arrays.asList("小提琴"));
 
         assertEquals(1f, match.overlap(), 0f);
-        assertEquals("小提琴", match.seed());
         assertEquals(10, match.matchStart());
-        assertEquals(13, match.matchEnd());
         assertFalse(match.matchAtStart());
     }
 
@@ -181,16 +179,16 @@ public class LyricsEmbeddingFilterTest {
         LyricsFilter.OverlapMatch scattered = LyricsFilter.lexicalOverlapMatch(
                 "所有版权都归你", Arrays.asList("版权所有"));
         assertEquals(-1, scattered.matchStart());
-        assertEquals("SEED_NOT_CONTIGUOUS", LyricsFilter.lyricJunkReason(
+        assertFalse(LyricsFilter.isLyricJunk(
                 0.9f, 0.86f, 0.8f, 0.04f, scattered.overlap(), 0.35f,
-                scattered.matchStart() >= 0));
+                scattered.contiguous()));
 
         LyricsFilter.OverlapMatch contiguous = LyricsFilter.lexicalOverlapMatch(
                 "版权所有 未经许可", Arrays.asList("版权所有"));
-        assertTrue(contiguous.matchStart() >= 0);
-        assertEquals("ACCEPTED", LyricsFilter.lyricJunkReason(
+        assertTrue(contiguous.contiguous());
+        assertTrue(LyricsFilter.isLyricJunk(
                 0.9f, 0.86f, 0.8f, 0.04f, contiguous.overlap(), 0.35f,
-                contiguous.matchStart() >= 0));
+                contiguous.contiguous()));
     }
 
     @Test

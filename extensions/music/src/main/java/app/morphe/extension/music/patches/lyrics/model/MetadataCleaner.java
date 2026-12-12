@@ -215,7 +215,7 @@ public final class MetadataCleaner {
             List<String> decorationSeeds = LyricsEmbeddingBridge.seeds(Category.TITLE_DECORATION);
             LyricsFilter.OverlapMatch match = LyricsFilter.lexicalOverlapMatch(candidate, decorationSeeds);
             float overlap = match.overlap();
-            if (decorationSeeds.isEmpty() || overlap < minOverlap || match.matchStart() < 0) {
+            if (decorationSeeds.isEmpty() || overlap < minOverlap || !match.contiguous()) {
                 return value;
             }
             float threshold = LyricsFilterDefaults.LYRICS_EMBEDDING_DECORATION_THRESHOLD.get();

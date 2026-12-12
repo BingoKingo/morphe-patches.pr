@@ -167,6 +167,11 @@ public final class LyricsPanelView extends FrameLayout
 
     private static final long SECTION_TAG_FADE_IN_MILLIS = 250;
 
+    /** How long the duet palette button shows its label after a tap. */
+    private static final long DUET_PALETTE_FLASH_MS = 3000;
+    /** Below this button row width the gaps between the pills tighten. */
+    private static final int NARROW_BUTTON_ROW_WIDTH_DP = 320;
+
     // Derived from the lyrics text size, so the pill and dots keep their proportions together.
     static final float SECTION_TAG_PADDING_HORIZONTAL_FACTOR = 0.44f;
     private static final float SECTION_TAG_PADDING_VERTICAL_FACTOR = 0.16f;
@@ -448,7 +453,6 @@ public final class LyricsPanelView extends FrameLayout
      * Views are {@code null} where the line has no agent label, indexing alongside {@link #lineViews}.
      */
     private final List<TextView> agentTags = new ArrayList<>();
-    private final List<Integer> agentTagColors = new ArrayList<>();
 
     private boolean isDuetSong;
 
@@ -2034,18 +2038,19 @@ public final class LyricsPanelView extends FrameLayout
         }
         Settings.LYRICS_DUET_COLORS_ENABLED.save(!LyricsDuetColors.isEnabled());
         refreshDuetColors();
-        flashButtonLabel(duetPaletteView,
-                str("morphe_music_lyrics_duet_palette_flash"),
-                duetPaletteLabelResetRunnable, 3000);
+        flashDuetPaletteLabel();
     }
 
     private void onDuetPaletteLongPressed() {
         if (isDuetPaletteVisibleForCurrentLyrics()) {
             openDuetPaletteSheet();
-            flashButtonLabel(duetPaletteView,
-                    str("morphe_music_lyrics_duet_palette_flash"),
-                    duetPaletteLabelResetRunnable, 3000);
+            flashDuetPaletteLabel();
         }
+    }
+
+    private void flashDuetPaletteLabel() {
+        flashButtonLabel(duetPaletteView, str("morphe_music_lyrics_duet_palette_flash"),
+                duetPaletteLabelResetRunnable, DUET_PALETTE_FLASH_MS);
     }
 
     private void openDuetPaletteSheet() {
@@ -2599,7 +2604,6 @@ public final class LyricsPanelView extends FrameLayout
                 lineRows.add(currentParentRow);
                 sectionTags.add(null);
                 agentTags.add(null);
-                agentTagColors.add(0);
                 lineUnsungSpans.add(null);
                 lineIsBackground.add(true);
                 return;
@@ -2654,7 +2658,6 @@ public final class LyricsPanelView extends FrameLayout
             lineRows.add(lineRow);
             sectionTags.add(sectionTag);
             agentTags.add(agentTag);
-            agentTagColors.add(duetColor);
             lineUnsungSpans.add(null);
             lineIsBackground.add(false);
         }
@@ -5917,7 +5920,6 @@ public final class LyricsPanelView extends FrameLayout
         lineRows.clear();
         sectionTags.clear();
         agentTags.clear();
-        agentTagColors.clear();
         lineWordSpans.clear();
         lineReadingSpans.clear();
         lineOriginalStarts.clear();
@@ -6865,32 +6867,22 @@ public final class LyricsPanelView extends FrameLayout
         return tag;
     }
 
+    /** Tints an agent tag with its duet colour, or the lyric colour when the line has none. */
     private static void applyAgentTagColor(@Nullable TextView tag, int duetColor) {
         if (tag == null) {
             return;
         }
-        if (duetColor != 0) {
-            final int rgb = duetColor & 0x00FFFFFF;
-            tag.setTextColor(0xEB000000 | rgb);
-            if (tag.getBackground() instanceof PillDrawable pill) {
-                pill.setBaseColor(rgb);
-            }
-        } else {
-            tag.setTextColor(0xEB000000 | (LyricsColors.lineTextColor() & 0x00FFFFFF));
-            if (tag.getBackground() instanceof PillDrawable pill) {
-                pill.setBaseColor(LyricsColors.lineTextColor());
-            }
+        final int rgb = (duetColor != 0 ? duetColor : LyricsColors.lineTextColor()) & 0x00FFFFFF;
+        tag.setTextColor(0xEB000000 | rgb);
+        if (tag.getBackground() instanceof PillDrawable pill) {
+            pill.setBaseColor(rgb);
         }
     }
 
     private void refreshAgentTagColors() {
-        Lyrics current = lyrics;
-        final LyricsDuetColors.DuetPlan plan = LyricsDuetColors.activePlanFor(current);
+        final LyricsDuetColors.DuetPlan plan = LyricsDuetColors.activePlanFor(lyrics);
         for (int i = 0; i < agentTags.size(); i++) {
-            final int color = i < agentTagColors.size() && plan.colorForLine(i) != 0
-                    ? plan.colorForLine(i) : 0;
-            agentTagColors.set(i, color);
-            applyAgentTagColor(agentTags.get(i), color);
+            applyAgentTagColor(agentTags.get(i), plan.colorForLine(i));
         }
     }
 
@@ -7016,14 +7008,8 @@ public final class LyricsPanelView extends FrameLayout
     void normalizeButtonRowSpacing() {
         // On a narrow/portrait width the gap tightens so all icon pills stay on screen; a label
         // that would still overflow is caught by the pre-expansion prediction in flashButtonLabel.
-        int gap = Dim.dp12;
-        int available = buttonRow.getWidth();
-        if (available <= 0) {
-            available = getWidth();
-        }
-        if (available > 0 && available < Dim.dp(320)) {
-            gap = Dim.dp4;
-        }
+        final int gap = toolbarAvailableWidth() < Dim.dp(NARROW_BUTTON_ROW_WIDTH_DP)
+                ? Dim.dp4 : Dim.dp12;
         boolean firstShown = true;
         for (int i = 0; i < buttonRow.getChildCount(); i++) {
             View child = buttonRow.getChildAt(i);
@@ -7988,6 +7974,7 @@ public final class LyricsPanelView extends FrameLayout
         handler.removeCallbacks(reset);
         handler.postDelayed(reset, durationMs);
         // Predict before changing the text: if growing this pill would push the row past the
+        // screen edge, keep the button icon-only.
         if (button == null || !Utils.isNotEmpty(text)
                 || labelRowFits(button, text, toolbarAvailableWidth())) {
             setButtonLabel(button, text, true);
@@ -7997,7 +7984,7 @@ public final class LyricsPanelView extends FrameLayout
     /**
      * Predicts the row width with {@code button} showing {@code text}: every other visible
      * button at its icon-only width, plus this button's expanded width, plus the gaps between
-     * them. Falls back to the screen width on a transient zero pass.
+     * them.
      */
     private boolean labelRowFits(TextView button, String text, int availableWidth) {
         if (availableWidth <= 0) {
@@ -8009,7 +7996,6 @@ public final class LyricsPanelView extends FrameLayout
                 ToolbarLabelFit.iconOnlyWidth(button.getPaddingLeft(), button.getPaddingRight(), iconWidth),
                 button.getPaint().measureText(text), button.getCompoundDrawablePadding());
         int rowWidth = 0;
-        int shown = 0;
         for (int i = 0; i < buttonRow.getChildCount(); i++) {
             View child = buttonRow.getChildAt(i);
             if (child.getVisibility() == GONE) {
@@ -8029,11 +8015,11 @@ public final class LyricsPanelView extends FrameLayout
             } else {
                 rowWidth += Math.max(0, child.getWidth()) + gap;
             }
-            shown++;
         }
         return ToolbarLabelFit.fits(rowWidth + Dim.dp4, availableWidth);
     }
 
+    /** Width of the button row, falling back to the panel and then the screen width before layout. */
     private int toolbarAvailableWidth() {
         int total = buttonRow.getWidth();
         if (total <= 0) {

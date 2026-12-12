@@ -201,10 +201,8 @@ final class LyricsProviderConfigDialog {
         urlBox[0] = addBaseUrlInput(content, config.baseUrl(),
                 preset -> {
                     applyPresetModel(preset, modelInput);
-                    if (preset.protocol() != null) {
-                        applyProtocol(preset.protocol(), protocol, urlBox[0], modelInput,
-                                extraHeadersRow, extraBodyRow, dialogBox[0], false);
-                    }
+                    applyProtocol(preset.protocol(), protocol, urlBox[0], modelInput,
+                            extraHeadersRow, extraBodyRow, dialogBox[0], false);
                 });
         final EditText urlInput = urlBox[0];
 
@@ -342,9 +340,11 @@ final class LyricsProviderConfigDialog {
         Utils.runOnBackgroundThread(() -> {
             final AiProtocolDetector.ValidationResult result;
             if (testedEndpoint != null && testedProtocol != null
-                    && sameEndpointForDetection(typed, testedEndpoint)) {
-                // Test already succeeded on these exact values. Reuse its verdict instead of
-                // probing again, so a transient failure cannot block a save the user just saw work.
+                    && typed.withProtocol(testedProtocol)
+                    .equals(testedEndpoint.withProtocol(testedProtocol))) {
+                // Test already succeeded on these exact values (the protocol aside, which the test
+                // detected). Reuse its verdict instead of probing again, so a transient failure
+                // cannot block a save the user just saw work.
                 result = AiProtocolDetector.ValidationResult.success(
                         testedProtocol, true, AiProtocolDetector.Confidence.HIGH,
                         "reused successful test");
@@ -392,20 +392,6 @@ final class LyricsProviderConfigDialog {
                 extraBodyInput.getText().toString().trim(),
                 effort,
                 protocol == null ? AiProtocol.OPENAI_COMPATIBLE : protocol);
-    }
-
-    /** Whether two endpoints would be probed identically. Extra header/body text is included too,
-     *  so editing anything after a successful Test makes the next Save probe again. */
-    private static boolean sameEndpointForDetection(Endpoint a, Endpoint b) {
-        return a.baseUrl().equals(b.baseUrl())
-                && a.apiToken().equals(b.apiToken())
-                && a.model().equals(b.model())
-                && a.extraHeaders().equals(b.extraHeaders())
-                && a.extraBody().equals(b.extraBody())
-                && (a.reasoningEffort() == null ? b.reasoningEffort() == null
-                        : a.reasoningEffort().equals(b.reasoningEffort()));
-        // Protocol is intentionally ignored: detection may change it, and that new value is
-        // exactly what the successful Test found.
     }
 
     private static void applyProtocol(AiProtocol newProtocol,

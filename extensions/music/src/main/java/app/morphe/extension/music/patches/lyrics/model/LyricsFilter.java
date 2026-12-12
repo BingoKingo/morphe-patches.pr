@@ -47,8 +47,20 @@ public final class LyricsFilter {
     private static final int CREDIT_SCAN_LINES = 15;
     private static final Pattern TOKEN_PATTERN = Pattern.compile("[\\p{L}\\p{N}']+");
 
-    record OverlapMatch(float overlap, String seed, int matchStart, int matchEnd,
-                        boolean matchAtStart) {
+    /**
+     * The best lexical overlap of a line with a seed list, and where that seed appears
+     * contiguously in the line (letters and digits only, lower case), or -1 if it does not.
+     */
+    record OverlapMatch(float overlap, int matchStart) {
+        static final OverlapMatch NONE = new OverlapMatch(0f, -1);
+
+        boolean contiguous() {
+            return matchStart >= 0;
+        }
+
+        boolean matchAtStart() {
+            return matchStart == 0;
+        }
     }
 
     @Nullable
@@ -279,9 +291,8 @@ public final class LyricsFilter {
                         || lineIndex >= size - CREDIT_SCAN_LINES;
                 float requiredOverlap = Math.min(1f,
                         minOverlap + (edgeLine ? 0f : middleBonus));
-                String reason = lyricJunkReason(junk, effectiveThreshold, protection, margin,
-                        match.overlap(), requiredOverlap, match.matchStart() >= 0);
-                if (!"ACCEPTED".equals(reason)) {
+                if (!isLyricJunk(junk, effectiveThreshold, protection, margin,
+                        match.overlap(), requiredOverlap, match.contiguous())) {
                     continue;
                 }
                 removals.add(new int[]{lineIndex, Float.floatToIntBits(junk)});
@@ -433,22 +444,13 @@ public final class LyricsFilter {
                 && overlap >= minOverlap && matchAtStart;
     }
 
-    static String lyricJunkReason(float junk, float effectiveThreshold, float protection,
-                                  float margin, float overlap, float requiredOverlap,
-                                  boolean contiguousSeed) {
-        if (Float.isNaN(junk)) {
-            return "SCORE_NAN";
-        }
-        if (junk < effectiveThreshold) {
-            return "SCORE_LOW";
-        }
-        if (!Float.isNaN(protection) && junk - protection < margin) {
-            return "MARGIN";
-        }
-        if (overlap < requiredOverlap) {
-            return "OVERLAP_LOW";
-        }
-        return contiguousSeed ? "ACCEPTED" : "SEED_NOT_CONTIGUOUS";
+    static boolean isLyricJunk(float junk, float effectiveThreshold, float protection,
+                               float margin, float overlap, float requiredOverlap,
+                               boolean contiguousSeed) {
+        return !Float.isNaN(junk) && junk >= effectiveThreshold
+                && (Float.isNaN(protection) || junk - protection >= margin)
+                && overlap >= requiredOverlap
+                && contiguousSeed;
     }
 
     private static float clamp(float value, float min, float max) {
@@ -495,7 +497,7 @@ public final class LyricsFilter {
     static OverlapMatch lexicalOverlapMatch(String text, List<String> seeds) {
         Set<String> lineGrams = grams(text);
         if (lineGrams.isEmpty()) {
-            return new OverlapMatch(0f, null, -1, -1, false);
+            return OverlapMatch.NONE;
         }
         float best = 0f;
         String bestSeed = null;
@@ -517,21 +519,14 @@ public final class LyricsFilter {
             }
         }
         if (bestSeed == null) {
-            return new OverlapMatch(0f, null, -1, -1, false);
+            return OverlapMatch.NONE;
         }
-        int[] location = normalizedLocation(text, bestSeed);
-        return new OverlapMatch(best, bestSeed, location[0], location[1], location[0] == 0);
+        return new OverlapMatch(best, normalizedIndexOf(text, bestSeed));
     }
 
-    private static int[] normalizedLocation(String text, String seed) {
-        String normalizedText = alnumLower(text);
+    private static int normalizedIndexOf(String text, String seed) {
         String normalizedSeed = alnumLower(seed);
-        if (normalizedSeed.isEmpty()) {
-            return new int[]{-1, -1};
-        }
-        int start = normalizedText.indexOf(normalizedSeed);
-        return start < 0 ? new int[]{-1, -1}
-                : new int[]{start, start + normalizedSeed.length()};
+        return normalizedSeed.isEmpty() ? -1 : alnumLower(text).indexOf(normalizedSeed);
     }
 
     private static String alnumLower(String value) {

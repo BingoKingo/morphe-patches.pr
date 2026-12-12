@@ -90,9 +90,6 @@ final class LyricsFit {
                 .build();
     }
 
-    public static void invalidateFontCache() {
-    }
-
     @Nullable
     private static CompressionFit findCompression(TextView view, int sizePx, int width,
                                                   CharSequence text) {
@@ -119,7 +116,7 @@ final class LyricsFit {
                                   FittedState state) {
         if (width <= 0) return false;  // never fit on a transient zero/negative width
         final int sizePx = (int) view.getTextSize();
-        final float currentScaleX = view.getPaint().getTextScaleX();
+        final float currentScaleX = view.getTextScaleX();
         if (width == state.width && sizePx == state.textSizePx
                 && view.getLetterSpacing() == state.letterSpacingEm
                 && currentScaleX == state.textScaleX) {
@@ -146,9 +143,7 @@ final class LyricsFit {
             view.setLetterSpacing(spacing);
         }
         if (currentScaleX != scaleX) {
-            view.getPaint().setTextScaleX(scaleX);
-            view.invalidate();
-            view.requestLayout();
+            view.setTextScaleX(scaleX);
         }
         state.width = width;
         state.textSizePx = sizePx;

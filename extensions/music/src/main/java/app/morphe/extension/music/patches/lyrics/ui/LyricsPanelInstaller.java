@@ -103,7 +103,6 @@ public final class LyricsPanelInstaller {
     }
 
     static void onCustomFontLoaded() {
-        LyricsFit.invalidateFontCache();
         final LyricsPanelView panelView = panelReference.get();
         if (panelView != null) {
             panelView.applyCustomFont();

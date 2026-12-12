@@ -240,8 +240,7 @@ public final class ProcessingProviders {
     }
 
     /** A service offered by name; the URL is stored as the client will call it. */
-    public record EndpointPreset(String label, String baseUrl, String model,
-                                 @Nullable AiProtocol protocol) {
+    public record EndpointPreset(String label, String baseUrl, String model, AiProtocol protocol) {
         public static EndpointPreset of(String label, String baseUrl) {
             return new EndpointPreset(label, OpenAIClient.chatUrl(baseUrl), "",
                     AiProtocol.OPENAI_COMPATIBLE);

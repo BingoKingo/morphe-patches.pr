@@ -50,6 +50,7 @@ import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.LyricsPreference;
 import app.morphe.extension.music.patches.lyrics.model.MetadataCleaner;
 import app.morphe.extension.music.patches.lyrics.model.MiniLyricsFormatter;
+import app.morphe.extension.music.patches.lyrics.ui.LyricsPaletteCache;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.model.TrackVersion;
 import app.morphe.extension.music.patches.lyrics.requests.DeezerProvider;
@@ -475,7 +476,7 @@ public final class LyricsManager {
             return;
         }
         currentMetadata = metadata;
-        app.morphe.extension.music.patches.lyrics.ui.LyricsPaletteCache.refresh();
+        LyricsPaletteCache.refresh();
         loadTrackOf(metadata);
         ensureLoadedForCurrentVideo();
     }
@@ -1497,15 +1498,13 @@ public final class LyricsManager {
     /**
      * Removes the imported slot of a video id and reloads the track, so embedded tags and
      * providers answer again.
+     *
+     * @param onComplete Called on the main thread with whether an imported lyric was removed.
      */
     public void clearImported(@Nullable String videoId, Consumer<Boolean> onComplete) {
         Utils.verifyOnMainThread();
-        if (videoId == null || !videoId.equals(preferenceVideoId)) {
-            onComplete.accept(false);
-            return;
-        }
         final TrackInfo track = currentTrack;
-        if (track == null) {
+        if (videoId == null || !videoId.equals(preferenceVideoId) || track == null) {
             onComplete.accept(false);
             return;
         }
@@ -1521,20 +1520,20 @@ public final class LyricsManager {
                     LyricsCache.deletePreference(videoId, track);
                     cleared = true;
                 }
-            } finally {
-                final boolean result = cleared;
-                Utils.runOnMainThread(() -> {
-                    if (id != requestId.get() || !videoId.equals(preferenceVideoId)
-                            || !Objects.equals(track, currentTrack)) {
-                        onComplete.accept(false);
-                        return;
-                    }
-                    if (result) {
-                        load(track, false);
-                    }
-                    onComplete.accept(result);
-                });
+            } catch (Exception ex) {
+                Logger.printException(() -> "clearImported failure", ex);
             }
+            final boolean result = cleared;
+            Utils.runOnMainThread(() -> {
+                if (id != requestId.get() || !videoId.equals(preferenceVideoId)
+                        || !Objects.equals(track, currentTrack)) {
+                    onComplete.accept(false);
+                    return;
+                }
+                // Loads again even when nothing was removed, as the state was set to loading.
+                load(track, false);
+                onComplete.accept(result);
+            });
         });
     }
 

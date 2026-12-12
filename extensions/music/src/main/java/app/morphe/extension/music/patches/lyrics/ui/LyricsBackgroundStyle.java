@@ -409,6 +409,15 @@ public final class LyricsBackgroundStyle {
     }
 
     /** {@return the saved text colour of the panel or fullscreen surface} */
+    /**
+     * {@return whether the surface keeps the app's own text colours} True for the default white
+     * slot, unless a light solid background needs the dark text.
+     */
+    static boolean keepsAppTextColor(boolean fullscreen) {
+        return isDefaultTextColorSlot(savedTextColorSlot(fullscreen))
+                && !hasLightSolidBackground(fullscreen);
+    }
+
     static int resolveSurfaceTextColor(boolean fullscreen) {
         return resolveTextColor(savedTextColorSlot(fullscreen), savedCustomTextColor(fullscreen),
                 hasLightSolidBackground(fullscreen));

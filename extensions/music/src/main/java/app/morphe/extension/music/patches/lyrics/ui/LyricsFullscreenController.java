@@ -427,10 +427,7 @@ final class LyricsFullscreenController {
     }
 
     void applyTextColorOverride() {
-        boolean keepAppColors = LyricsBackgroundStyle.isDefaultTextColorSlot(
-                LyricsBackgroundStyle.savedTextColorSlot(true))
-                && !LyricsBackgroundStyle.hasLightSolidBackground(true);
-        LyricsColors.applyFullscreenOverride(keepAppColors
+        LyricsColors.applyFullscreenOverride(LyricsBackgroundStyle.keepsAppTextColor(true)
                 ? null : LyricsBackgroundStyle.resolveSurfaceTextColor(true));
     }
 

@@ -52,10 +52,10 @@ public final class ImportedLyricsStore {
      * @return The parsed lyrics, or null if the file could not be read or has no lyrics.
      */
     @Nullable
-    public static Lyrics importFile(String videoId, Uri uri, @Nullable TrackInfo track) {
+    public static Lyrics importFile(String videoId, Uri uri, TrackInfo track) {
         Utils.verifyOffMainThread();
         Context context = Utils.getContext();
-        if (context == null || !isSafeVideoId(videoId) || uri == null || track == null) {
+        if (context == null || !isSafeVideoId(videoId)) {
             return null;
         }
 
@@ -64,10 +64,7 @@ public final class ImportedLyricsStore {
                 Logger.printInfo(() -> "Could not open the TTML file: " + uri);
                 return null;
             }
-            String ttml = readFully(in);
-            if (ttml.startsWith(BOM)) {
-                ttml = ttml.substring(BOM.length());
-            }
+            String ttml = stripBom(readFully(in));
             Lyrics parsed = parse(ttml);
             if (parsed == null || !LyricsMatch.isValidLyrics(parsed, track)) {
                 Logger.printInfo(() -> "The picked file has no usable TTML lyrics: " + uri);
@@ -102,11 +99,7 @@ public final class ImportedLyricsStore {
             return null;
         }
         try {
-            String ttml = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-            if (ttml.startsWith(BOM)) {
-                ttml = ttml.substring(BOM.length());
-            }
-            return parse(ttml);
+            return parse(stripBom(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)));
         } catch (Exception ex) {
             Logger.printException(() -> "load failure", ex);
             return null;
@@ -119,15 +112,7 @@ public final class ImportedLyricsStore {
             return false;
         }
         File file = fileFor(videoId);
-        if (file == null || !file.isFile()) {
-            return false;
-        }
-        try {
-            return file.delete();
-        } catch (Exception ex) {
-            Logger.printException(() -> "delete failure", ex);
-            return false;
-        }
+        return file != null && file.isFile() && file.delete();
     }
 
     @Nullable
@@ -136,20 +121,22 @@ public final class ImportedLyricsStore {
         return lyrics == null || lyrics.isEmpty() ? null : lyrics;
     }
 
+    /** Callers check the video id with {@link #isSafeVideoId} first. */
     @Nullable
     private static File fileFor(String videoId) {
-        if (!isSafeVideoId(videoId)) {
-            return null;
-        }
         File directory = LyricsDirectories.directory(LyricsDirectories.IMPORTED);
         return directory == null ? null : new File(directory, videoId + EXTENSION);
     }
 
+    /** Whether the video id is usable as a file name inside the imported directory. */
     private static boolean isSafeVideoId(@Nullable String videoId) {
         return videoId != null && !videoId.isEmpty()
                 && videoId.indexOf('/') < 0 && videoId.indexOf('\\') < 0
-                && !videoId.equals(".") && !videoId.equals("..")
-                && !videoId.contains("../") && !videoId.contains("..\\");
+                && !videoId.equals(".") && !videoId.equals("..");
+    }
+
+    private static String stripBom(String text) {
+        return text.startsWith(BOM) ? text.substring(BOM.length()) : text;
     }
 
     private static String readFully(InputStream in) throws IOException {

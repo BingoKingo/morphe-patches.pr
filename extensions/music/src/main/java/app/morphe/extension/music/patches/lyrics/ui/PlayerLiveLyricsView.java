@@ -414,9 +414,22 @@ public final class PlayerLiveLyricsView extends View
     }
 
     private void updateForegroundTint() {
-        int resolvedRgb = configuredForegroundRgb();
-        if (resolvedRgb == 0 && getParent() instanceof ViewGroup parent) {
-            resolvedRgb = 0xFFFFFF;
+        final int resolvedRgb = LyricsBackgroundStyle.keepsAppTextColor(false)
+                ? appForegroundRgb()
+                : LyricsBackgroundStyle.resolveSurfaceTextColor(false) & 0x00FFFFFF;
+        if (defaultForegroundRgb != resolvedRgb) {
+            defaultForegroundRgb = resolvedRgb;
+            foregroundRgb = cachedLineIndex >= 0 ? activeForegroundRgb(cachedLineIndex) : resolvedRgb;
+            invalidate();
+        }
+        textPaint.setColor(tintColor(SUNG_BASE_ALPHA));
+        chevronPaint.setColor(tintRgb(defaultForegroundRgb, CHEVRON_BASE_ALPHA));
+    }
+
+    /** The most opaque text colour of the sibling player views, or white if there is none. */
+    private int appForegroundRgb() {
+        int resolvedRgb = 0xFFFFFF;
+        if (getParent() instanceof ViewGroup parent) {
             int bestAlpha = -1;
             for (int i = 0, count = parent.getChildCount(); i < count; i++) {
                 View child = parent.getChildAt(i);
@@ -433,26 +446,7 @@ public final class PlayerLiveLyricsView extends View
                 }
             }
         }
-        if (resolvedRgb == 0) {
-            resolvedRgb = 0xFFFFFF;
-        }
-        if (defaultForegroundRgb != resolvedRgb) {
-            defaultForegroundRgb = resolvedRgb;
-            foregroundRgb = cachedLineIndex >= 0 ? activeForegroundRgb(cachedLineIndex) : resolvedRgb;
-            invalidate();
-        }
-        textPaint.setColor(tintColor(SUNG_BASE_ALPHA));
-        chevronPaint.setColor(tintRgb(defaultForegroundRgb, CHEVRON_BASE_ALPHA));
-    }
-
-    /** Panel text colour, or 0 to keep the app colours. */
-    private static int configuredForegroundRgb() {
-        final int slot = LyricsBackgroundStyle.savedTextColorSlot(false);
-        if (LyricsBackgroundStyle.isDefaultTextColorSlot(slot)
-                && !LyricsBackgroundStyle.hasLightSolidBackground(false)) {
-            return 0;
-        }
-        return LyricsBackgroundStyle.resolveSurfaceTextColor(false) & 0x00FFFFFF;
+        return resolvedRgb;
     }
 
     private int activeForegroundRgb(int lineIndex) {
