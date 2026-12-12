@@ -1077,6 +1077,8 @@ Required cookies: SID, HSID, SSID, SAPISID, __Secure-3PAPISID, __Secure-1PAPISID
     <string name="morphe_music_lyrics_preview_line_background_translation">Background translated or secondary line</string>
     <string name="morphe_music_lyrics_mediasession_title">Show MediaSession Lyrics on lock screen</string>
     <string name="morphe_music_lyrics_mediasession_summary">Shows the current line on the lock screen, Android Auto and Bluetooth</string>
+    <string name="morphe_music_lyrics_lyricinfo_lockscreen_title">Show lyricInfo Lyrics on lock screen</string>
+    <string name="morphe_music_lyrics_lyricinfo_lockscreen_summary">Publishes timed lyrics in the lyricInfo metadata for ColorOS (OPPO systems) lock-screen lyrics and other apps or modules that read lyricInfo; some systems require enabling it for a specific package name</string>
     <string name="morphe_music_lyrics_miniplayer_title">Show Miniplayer Lyrics</string>
     <string name="morphe_music_lyrics_miniplayer_summary">Shows the current line in the miniplayer, with the track moved to the subtitle</string>
     <string name="morphe_music_lyrics_player_live_title">Show live lyrics below track title</string>
