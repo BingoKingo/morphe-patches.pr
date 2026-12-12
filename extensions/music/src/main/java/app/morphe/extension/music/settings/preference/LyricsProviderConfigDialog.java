@@ -23,7 +23,6 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -169,8 +168,6 @@ final class LyricsProviderConfigDialog {
                 config.apiToken(), true);
         final EditText[] urlBox = new EditText[1];
         final EditText[] modelBox = new EditText[1];
-        final View[] extraHeadersRow = new View[1];
-        final View[] extraBodyRow = new View[1];
         final EditText[] extraHeadersBox = new EditText[1];
         final EditText[] extraBodyBox = new EditText[1];
         final Dialog[] dialogBox = new Dialog[1];
@@ -187,16 +184,18 @@ final class LyricsProviderConfigDialog {
         final EditText modelInput = modelBox[0];
 
         // Generic OpenAI-style extra headers/body are hidden and not applied for native protocols.
-        final EditText extraHeadersInput = addConditionalMultiLineInput(content,
+        extraHeadersBox[0] = addMultiLineRow(content,
                 "morphe_music_lyrics_ai_config_extra_headers_label",
                 config.extraHeaders(),
-                "morphe_music_lyrics_ai_config_extra_headers_hint",
-                extraHeadersRow, extraHeadersBox, 0);
-        final EditText extraBodyInput = addConditionalMultiLineInput(content,
+                "morphe_music_lyrics_ai_config_extra_headers_hint");
+        final EditText extraHeadersInput = extraHeadersBox[0];
+        final View extraHeadersRow = (View) extraHeadersInput.getParent();
+        extraBodyBox[0] = addMultiLineRow(content,
                 "morphe_music_lyrics_ai_config_extra_body_label",
                 config.extraBody(),
-                "morphe_music_lyrics_ai_config_extra_body_hint",
-                extraBodyRow, extraBodyBox, 0);
+                "morphe_music_lyrics_ai_config_extra_body_hint");
+        final EditText extraBodyInput = extraBodyBox[0];
+        final View extraBodyRow = (View) extraBodyInput.getParent();
 
         urlBox[0] = addBaseUrlInput(content, config.baseUrl(),
                 preset -> {
@@ -329,8 +328,8 @@ final class LyricsProviderConfigDialog {
                                            AiProtocol[] protocol,
                                            EditText urlInput,
                                            EditText modelInput,
-                                           View[] extraHeadersRow,
-                                           View[] extraBodyRow,
+                                           View extraHeadersRow,
+                                           View extraBodyRow,
                                            @Nullable Dialog dialog,
                                            Runnable refreshEffort,
                                            Runnable onSaved,
@@ -398,8 +397,8 @@ final class LyricsProviderConfigDialog {
                                       AiProtocol[] protocol,
                                       EditText urlInput,
                                       EditText modelInput,
-                                      View[] extraHeadersRow,
-                                      View[] extraBodyRow,
+                                      View extraHeadersRow,
+                                      View extraBodyRow,
                                       @Nullable Dialog dialog,
                                       boolean updateFields) {
         final AiProtocol previous = protocol[0];
@@ -418,26 +417,18 @@ final class LyricsProviderConfigDialog {
             }
         }
 
-        setVisible(extraHeadersRow, protocol[0].supportsExtraHeaders);
-        setVisible(extraBodyRow, protocol[0].supportsExtraBody);
+        extraHeadersRow.setVisibility(protocol[0].supportsExtraHeaders ? View.VISIBLE : View.GONE);
+        extraBodyRow.setVisibility(protocol[0].supportsExtraBody ? View.VISIBLE : View.GONE);
         if (dialog != null) {
             dialog.setTitle(protocol[0].label);
         }
     }
 
-    private static void setVisible(View[] row, boolean visible) {
-        if (row != null && row[0] != null) {
-            row[0].setVisibility(visible ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    private static EditText addConditionalMultiLineInput(LinearLayout section,
-                                                         String labelKey,
-                                                         String value,
-                                                         String hintKey,
-                                                         View[] rowBox,
-                                                         EditText[] inputBox,
-                                                         int index) {
+    /**
+     * @return The input. Its parent is the row with the label, to hide both.
+     */
+    private static EditText addMultiLineRow(LinearLayout section, String labelKey,
+                                            String value, String hintKey) {
         final Context context = section.getContext();
         final LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.VERTICAL);
@@ -445,13 +436,11 @@ final class LyricsProviderConfigDialog {
         final EditText input = ThemedInput.create(context);
         input.setText(value);
         makeMultiLine(input, 2, 5);
-        setHint(input, hintKey);
+        input.setHint(str(hintKey));
         row.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         section.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        rowBox[index] = row;
-        inputBox[index] = input;
         return input;
     }
 
@@ -476,13 +465,9 @@ final class LyricsProviderConfigDialog {
                 "morphe_music_lyrics_ai_config_deepl_key_label",
                 Settings.LYRICS_DEEPL_API_KEY.get(), true);
 
-        final Button getKeyButton = CustomDialog.createButton(context,
+        ThemedInput.addButton(content, CustomDialog.createButton(context,
                 str("morphe_music_token_dialog_get_token"),
-                () -> ThemedInput.openInBrowser(context, DEEPL_DASHBOARD_URL, "DeepL dashboard button"));
-        final LinearLayout.LayoutParams getKeyParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Dim.dp36);
-        getKeyParams.topMargin = Dim.dp12;
-        content.addView(getKeyButton, getKeyParams);
+                () -> Utils.openLink(DEEPL_DASHBOARD_URL)));
 
         return createDialog(context,
                 ProcessingProviders.DEEPL_LABEL,
@@ -537,23 +522,9 @@ final class LyricsProviderConfigDialog {
         }
         final EditText input = addInput(content, labelKey, prompt.get(), false);
         makeMultiLine(input, 4, 8);
-        content.addView(createHint(content.getContext(),
-                "morphe_music_lyrics_ai_prompt_dialog_hint"));
+        content.addView(ThemedInput.createNote(content.getContext(),
+                str("morphe_music_lyrics_ai_prompt_dialog_hint")));
         return new PromptField(prompt, input);
-    }
-
-    @SuppressWarnings("SameParameterValue")
-    static TextView createHint(Context context, String textKey) {
-        final int fg = ThemeUtils.getAppForegroundColor();
-        TextView hint = new TextView(context);
-        hint.setText(str(textKey));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        hint.setTextColor((0x99 << 24) | (fg & 0x00FFFFFF));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = Dim.dp8;
-        hint.setLayoutParams(params);
-        return hint;
     }
 
     interface Validator {
@@ -590,13 +561,7 @@ final class LyricsProviderConfigDialog {
                 return true;
             });
         }
-        final ScrollView scrollView = new ScrollView(context);
-        scrollView.addView(content, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f);
-        scrollParams.bottomMargin = Dim.dp12;
-        customDialog.addContent(scrollView, scrollParams);
+        customDialog.addScrollableContent(content);
         return dialog;
     }
 
@@ -714,24 +679,16 @@ final class LyricsProviderConfigDialog {
      */
     private static Runnable addReasoningRow(LinearLayout section, Endpoint config, String[] effort) {
         final Context context = section.getContext();
-        final int fg = ThemeUtils.getAppForegroundColor();
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Dim.dp12, Dim.dp10, Dim.dp12, Dim.dp10);
-        row.setBackground(CustomDialog.createRoundedBackground(10, ThemeUtils.getEditTextBackground()));
+        CustomDialog.styleCard(row);
 
-        TextView label = new TextView(context);
-        label.setText(str("morphe_music_lyrics_ai_config_reasoning_effort"));
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        label.setTextColor(fg);
-        row.addView(label, new LinearLayout.LayoutParams(0,
+        row.addView(CustomDialog.createText(
+                context, str("morphe_music_lyrics_ai_config_reasoning_effort"), 14), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView value = new TextView(context);
-        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        value.setTextColor((0xAA << 24) | (fg & 0x00FFFFFF));
-        value.setText(reasoningEffortLabel(effort[0]));
+        TextView value = CustomDialog.createSecondaryText(context, reasoningEffortLabel(effort[0]), 14);
         row.addView(value, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -780,16 +737,7 @@ final class LyricsProviderConfigDialog {
     }
 
     static TextView createLabel(Context context, String textKey) {
-        TextView label = new TextView(context);
-        label.setText(str(textKey));
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        label.setTextColor(ThemeUtils.getAppForegroundColor());
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = Dim.dp8;
-        params.bottomMargin = Dim.dp4;
-        label.setLayoutParams(params);
-        return label;
+        return ThemedInput.createLabel(context, str(textKey));
     }
 
     /** A triangle reads as play for the action button and as a menu for the two drop-downs. */
@@ -851,12 +799,6 @@ final class LyricsProviderConfigDialog {
         input.setMinLines(minLines);
         input.setMaxLines(maxLines);
         input.setVerticalScrollBarEnabled(true);
-    }
-
-    /** A hint defaults to a fixed gray the dark theme leaves unreadable, so it follows the app. */
-    static void setHint(EditText input, String hintKey) {
-        input.setHint(str(hintKey));
-        input.setHintTextColor((0x99 << 24) | (ThemeUtils.getAppForegroundColor() & 0x00FFFFFF));
     }
 
     /** A model name input with a button that lists the models the provider offers. */

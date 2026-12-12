@@ -22,7 +22,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -214,12 +213,10 @@ public final class PlaylistCleanupPatch {
                 ChoiceGroup<Pair<String, String>> choices = ChoiceGroup.list(context);
                 choices.setOptions(playlists, playlist -> playlist.second);
                 choices.setChecked(playlists.get(0));
-                ScrollView scroll = new ScrollView(context);
-                scroll.addView(choices.getView());
 
                 new CustomDialog.Builder(context)
                         .setTitle(str("morphe_playlist_cleanup_choose"))
-                        .addContent(scroll)
+                        .addScrollableContent(choices.getView())
                         .setOkButton(() -> {
                             Pair<String, String> playlist = choices.getChecked();
                             if (playlist != null) {

@@ -14,8 +14,6 @@ import static app.morphe.extension.shared.StringRef.str;
 
 import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.ShapeDrawable;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
@@ -305,16 +303,12 @@ public class LoopVideoButton {
     }
 
     private static EditText buildTimeEditText(Context context, String hint, String prefilledText) {
-        EditText editText = new EditText(context);
+        EditText editText = CustomDialog.createEditText(context);
         editText.setHint(hint);
         editText.setInputType(InputType.TYPE_CLASS_NUMBER);
         // Override the DigitsKeyListener that TYPE_CLASS_NUMBER installs - it strips ':',
         // which breaks the TextWatcher colon auto-insertion.
         editText.setKeyListener(DigitsKeyListener.getInstance("0123456789:"));
-        editText.setTextColor(ThemeUtils.getAppForegroundColor());
-        editText.setHintTextColor(Color.GRAY);
-        editText.setBackgroundColor(Color.TRANSPARENT);
-        editText.setPadding(0, 0, 0, 0);
         addAutoColonWatcher(editText);
         if (!prefilledText.isEmpty()) {
             editText.setText(prefilledText);
@@ -390,23 +384,8 @@ public class LoopVideoButton {
         labelParams.setMargins(Dim.dp4, 0, 0, Dim.dp4);
         labelView.setLayoutParams(labelParams);
 
-        ShapeDrawable fieldBackground = CustomDialog.createRoundedBackground(10, ThemeUtils.getEditTextBackground());
-
-        LinearLayout fieldBox = new LinearLayout(context);
-        fieldBox.setBackground(fieldBackground);
-        fieldBox.setClipToOutline(true);
-        fieldBox.setPadding(Dim.dp12, Dim.dp8, Dim.dp12, Dim.dp8);
-        fieldBox.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        field.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        fieldBox.addView(field);
-
         column.addView(labelView);
-        column.addView(fieldBox);
+        column.addView(field);
         return column;
     }
 }

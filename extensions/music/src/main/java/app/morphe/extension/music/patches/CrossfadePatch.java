@@ -14,7 +14,6 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Resources;
@@ -1300,12 +1299,8 @@ public class CrossfadePatch {
                     }
                 }
             };
-            IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                context.registerReceiver(receiver, filter);
-            }
+            // Only the system can send this broadcast, so it needs no exported flag.
+            context.registerReceiver(receiver, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
             noisyReceiverRegistered = true;
         } catch (Exception e) {
             logWarn(() -> "Pause fade: could not register the noisy receiver", e);
@@ -1825,15 +1820,6 @@ public class CrossfadePatch {
      */
     private static boolean castDisclaimerBypass = false;
 
-    @Nullable
-    private static Activity findActivity(Context context) {
-        while (context instanceof ContextWrapper) {
-            if (context instanceof Activity activity) return activity;
-            context = ((ContextWrapper) context).getBaseContext();
-        }
-        return null;
-    }
-
     /**
      * Injection point. Returns true to hold back the cast button click while the disclaimer shows.
      */
@@ -1849,7 +1835,7 @@ public class CrossfadePatch {
             // The disclaimer waits for that click, whichever of the two hooks runs first.
             if (CastingPatch.showsSpeakerSheetOnClick()) return false;
 
-            Activity activity = findActivity(castButton.getContext());
+            Activity activity = Utils.findActivity(castButton.getContext());
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
 
             showCastDisclaimer(activity, castButton, CastingPatch.isOpeningCastDialog());

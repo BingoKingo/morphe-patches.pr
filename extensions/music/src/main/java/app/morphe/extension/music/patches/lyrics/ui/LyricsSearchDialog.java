@@ -10,14 +10,12 @@ package app.morphe.extension.music.patches.lyrics.ui;
 import static app.morphe.extension.shared.StringRef.str;
 
 import android.content.Context;
-import android.content.Intent;
 import android.net.Uri;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -31,8 +29,8 @@ import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.requests.LyricsRequests;
 import app.morphe.extension.music.patches.lyrics.storage.ImportedLyricsStore;
+import app.morphe.extension.music.settings.preference.ThemedInput;
 import app.morphe.extension.music.shared.VideoInformation;
-import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceUtils;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.BaseSettings;
@@ -73,8 +71,6 @@ final class LyricsSearchDialog {
         void updateSectionButton();
 
         void onSearchDialogDismiss();
-
-        void styleButton(TextView button);
 
         void toastError(String message);
 
@@ -126,15 +122,8 @@ final class LyricsSearchDialog {
         content.addView(artistInput, artistParams);
 
         // Opens the terms as a Google web search, so the user can hunt for lyrics no provider found.
-        TextView googleButton = new TextView(context);
-        callbacks.styleButton(googleButton);
-        LinearLayout.LayoutParams googleParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        googleParams.topMargin = Dim.dp16;
-        content.addView(googleButton, googleParams);
-
-        googleButton.setText(str("morphe_music_lyrics_search_google"));
+        Button googleButton = CustomDialog.createButton(context, str("morphe_music_lyrics_search_google"), null);
+        ThemedInput.addButton(content, googleButton);
         googleButton.setOnClickListener(view -> {
             String title = titleInput.getText().toString().trim();
             String artist = artistInput.getText().toString().trim();
@@ -142,15 +131,8 @@ final class LyricsSearchDialog {
                 Utils.showToastShort(str("morphe_music_lyrics_search_empty"));
                 return;
             }
-            try {
-                String url = "https://www.google.com/search?q="
-                        + Uri.encode(title + " by " + artist + " lyrics");
-                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(intent);
-            } catch (Exception ex) {
-                Logger.printDebug(() -> "Google search failure", ex);
-            }
+            Utils.openLink("https://www.google.com/search?q="
+                    + Uri.encode(title + " by " + artist + " lyrics"));
         });
 
         final SlideDialog[] dialogRef = new SlideDialog[1];
@@ -158,15 +140,8 @@ final class LyricsSearchDialog {
         // Imported lyrics are kept by video id and shown before any provider on later loads.
         final String importVideoId = VideoInformation.getVideoId();
         if (!importVideoId.isEmpty()) {
-            TextView importButton = new TextView(context);
-            callbacks.styleButton(importButton);
-            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            importParams.topMargin = Dim.dp16;
-            content.addView(importButton, importParams);
-
-            importButton.setText(str("morphe_music_lyrics_import_ttml"));
+            Button importButton = CustomDialog.createButton(context, str("morphe_music_lyrics_import_ttml"), null);
+            ThemedInput.addButton(content, importButton);
             importButton.setOnClickListener(view -> TTMLFilePicker.pick(
                     uri -> importTtml(manager, track, importVideoId, uri, dialogRef)));
             importButton.setOnLongClickListener(view -> {
@@ -191,13 +166,8 @@ final class LyricsSearchDialog {
         // Transcribe needs a video id to align against.
         if (canSearch && QuickLRCClient.isConfigured()
                 && !VideoInformation.getVideoId().isEmpty()) {
-            TextView transcribeButton = new TextView(context);
-            callbacks.styleButton(transcribeButton);
-            LinearLayout.LayoutParams transcribeParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            transcribeParams.topMargin = Dim.dp16;
-            content.addView(transcribeButton, transcribeParams);
+            Button transcribeButton = CustomDialog.createButton(context, "", null);
+            ThemedInput.addButton(content, transcribeButton);
 
             Lyrics pendingAlignment = callbacks.getPendingAlignment();
             transcribeButton.setText(pendingAlignment != null
@@ -234,13 +204,8 @@ final class LyricsSearchDialog {
         // Lets the user detect sections when automatic detection missed them or was off when the track loaded.
         if (canSearch && SectionDetector.isEnabled()
                 && SectionDetector.needsDetection(callbacks.getCurrentLyrics())) {
-            TextView sectionButton = new TextView(context);
-            callbacks.styleButton(sectionButton);
-            LinearLayout.LayoutParams sectionParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            sectionParams.topMargin = Dim.dp16;
-            content.addView(sectionButton, sectionParams);
+            Button sectionButton = CustomDialog.createButton(context, "", null);
+            ThemedInput.addButton(content, sectionButton);
 
             callbacks.setDialogSectionButton(sectionButton);
             callbacks.updateSectionButton();
@@ -261,34 +226,13 @@ final class LyricsSearchDialog {
         }
 
         LinearLayout sheet = SheetBottomDialog.createMainLayout(
-                context, LyricsSheetChrome.BACKGROUND_COLOR);
+                context, str("morphe_music_lyrics_search_dialog_title"));
         SlideDialog dialog = SheetBottomDialog.createSlideDialog(context, sheet);
         dialogRef[0] = dialog;
         dialog.setOnDismissListener(d -> {
             dialogRef[0] = null;
             callbacks.onSearchDialogDismiss();
         });
-
-        LinearLayout sheetRoot = new LinearLayout(context);
-        sheetRoot.setOrientation(LinearLayout.VERTICAL);
-        sheetRoot.addView(LyricsSheetChrome.createTopBar(context,
-                str("morphe_music_lyrics_search_dialog_title"), dialog::dismissImmediately),
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        ScrollView scroll = SheetBottomDialog.createCappedScrollView(context, 70);
-        scroll.addView(content, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        LinearLayout contentHost = LyricsSheetChrome.createContentHost(context);
-        contentHost.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        // Weighted so the content shrinks before the dock is pushed off a short screen.
-        sheetRoot.addView(contentHost, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         Button okButton = CustomDialog.createAccentButton(context,
                 ResourceUtils.getSystemStringByLocale("ok",
@@ -309,18 +253,9 @@ final class LyricsSearchDialog {
                     callbacks.onConfirmSearch(title, artist, defaultTerms);
                     dialog.dismiss();
                 });
-        LyricsSheetChrome.stylePrimaryButton(okButton);
-        LinearLayout dock = LyricsSheetChrome.createBottomDock(context);
-        dock.addView(okButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Dim.dp(36)));
-        sheetRoot.addView(dock, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        sheet.addView(sheetRoot, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        SheetBottomDialog.addScrollableContent(sheet, content);
+        sheet.addView(CustomDialog.createButtonRow(context, okButton));
 
-        dialog.setCanceledOnTouchOutside(false);
         Window window = dialog.getWindow();
         if (window != null) {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
