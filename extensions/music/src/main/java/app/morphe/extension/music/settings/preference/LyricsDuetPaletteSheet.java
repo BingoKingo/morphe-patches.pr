@@ -76,6 +76,8 @@ public final class LyricsDuetPaletteSheet {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         LinearLayout contentHost = LyricsSheetChrome.createContentHost(context);
+        contentHost.setPadding(contentHost.getPaddingLeft(), contentHost.getPaddingTop(),
+                contentHost.getPaddingRight(), 0);
         contentHost.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -84,13 +86,13 @@ public final class LyricsDuetPaletteSheet {
         tagHint.setText(str("morphe_music_lyrics_duet_colors_hint"));
         tagHint.setTextColor(LyricsSheetChrome.DIALOG_BUTTON_TEXT_COLOR);
         tagHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        tagHint.setPadding(0, Dim.dp10, 0, Dim.dp4);
+        tagHint.setPadding(0, Dim.dp10, 0, 0);
         contentHost.addView(tagHint, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         sheetRoot.addView(contentHost, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Button reset = CustomDialog.createAccentButton(
                 context, str("morphe_settings_reset"), () -> {
@@ -108,7 +110,13 @@ public final class LyricsDuetPaletteSheet {
         LyricsSheetChrome.stylePrimaryButton(reset);
         LyricsSheetChrome.styleInvertedButton(openTextSize);
         LinearLayout buttonRow = CustomDialog.createButtonRow(context, reset, openTextSize);
+        if (buttonRow.getLayoutParams() instanceof LinearLayout.LayoutParams rowParams) {
+            rowParams.topMargin = 0;
+            buttonRow.setLayoutParams(rowParams);
+        }
         LinearLayout dock = LyricsSheetChrome.createBottomDock(context);
+        dock.setPadding(dock.getPaddingLeft(), 0, dock.getPaddingRight(),
+                dock.getPaddingBottom());
         dock.addView(buttonRow);
         sheetRoot.addView(dock, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -255,9 +263,7 @@ public final class LyricsDuetPaletteSheet {
 
     private static int resolvedColor(String agentId) {
         if (LyricsDuetColors.AGENT_V1.equalsIgnoreCase(agentId.trim())) {
-            int slot = LyricsBackgroundStyle.savedTextColorSlot(false);
-            String custom = LyricsBackgroundStyle.savedCustomTextColor(false);
-            return LyricsBackgroundStyle.resolveTextColor(slot, custom, false);
+            return LyricsDuetColors.normalLineTextColor();
         }
         return LyricsDuetColors.parseHexOrDefault(
                 LyricsDuetColors.savedHex(agentId), LyricsDuetColors.defaultColor(agentId));

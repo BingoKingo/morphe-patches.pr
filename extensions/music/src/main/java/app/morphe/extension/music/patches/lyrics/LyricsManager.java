@@ -475,6 +475,7 @@ public final class LyricsManager {
             return;
         }
         currentMetadata = metadata;
+        app.morphe.extension.music.patches.lyrics.ui.LyricsPaletteCache.refresh();
         loadTrackOf(metadata);
         ensureLoadedForCurrentVideo();
     }

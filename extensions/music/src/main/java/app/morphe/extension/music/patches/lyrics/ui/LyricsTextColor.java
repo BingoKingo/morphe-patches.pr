@@ -12,6 +12,7 @@ import android.graphics.Color;
 import androidx.annotation.Nullable;
 
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.theme.ThemeUtils;
 
 /** Resolves the selected text colour slot into an opaque ARGB colour. */
 final class LyricsTextColor {
@@ -31,7 +32,22 @@ final class LyricsTextColor {
 
     /** Slot 1: the album-sampled colour; live text follows the current track's palette. */
     static int auto() {
+        if (!LyricsPaletteCache.hasExtractedPalette()) {
+            return readableFallback();
+        }
         return 0xFF000000 | LyricsPaletteCache.albumPalette().secondaryTextColor();
+    }
+
+    private static int readableFallback() {
+        final int foreground = ThemeUtils.getAppForegroundColor();
+        final int r = Color.red(foreground);
+        final int g = Color.green(foreground);
+        final int b = Color.blue(foreground);
+        final int accent = Color.rgb(
+                Math.min(0xC0, Math.max(0x40, (r + 0x30) & 0xFF)),
+                Math.min(0xC0, Math.max(0x40, (g + 0x30) & 0xFF)),
+                Math.min(0xC0, Math.max(0x40, (b + 0x30) & 0xFF)));
+        return 0xFF000000 | accent;
     }
 
     static int resolve(int slot, @Nullable String customColor) {

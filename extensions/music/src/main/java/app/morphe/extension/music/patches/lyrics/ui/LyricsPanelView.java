@@ -195,6 +195,8 @@ public final class LyricsPanelView extends FrameLayout
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable updateTranslateLabelRunnable = this::updateTranslateLabel;
     private final Runnable updateRomanizeLabelRunnable = this::updateRomanizeLabel;
+    private final Runnable duetPaletteLabelResetRunnable = this::updateDuetPaletteLabel;
+    private final Runnable copyLabelResetRunnable = this::resetCopyLabel;
 
     /**
      * Plays the animated artwork of the song, if that background style is set.
@@ -446,6 +448,7 @@ public final class LyricsPanelView extends FrameLayout
      * Views are {@code null} where the line has no agent label, indexing alongside {@link #lineViews}.
      */
     private final List<TextView> agentTags = new ArrayList<>();
+    private final List<Integer> agentTagColors = new ArrayList<>();
 
     private boolean isDuetSong;
 
@@ -952,6 +955,7 @@ public final class LyricsPanelView extends FrameLayout
         LyricsBackgroundStyle.setStyleChangedListener(() -> {
             applyDynamicBackgroundSettings();
             fullscreenController.applyCoverStyleSetting();
+            PlayerLiveLyricsView.onTextColorPaletteChanged();
         });
 
         offsetRulerView = new OffsetRulerView(context);
@@ -965,7 +969,7 @@ public final class LyricsPanelView extends FrameLayout
 
         offsetSliderBarView = new TextView(context);
         offsetSliderBarView.setText(str("morphe_music_lyrics_offset_slider_hint"));
-        offsetSliderBarView.setTextColor(0xFFF2F2F5);
+        offsetSliderBarView.setTextColor(LyricsColors.lineTextColor());
         offsetSliderBarView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         offsetSliderBarView.setGravity(Gravity.CENTER);
         offsetSliderBarView.setMaxLines(2);
@@ -1086,6 +1090,7 @@ public final class LyricsPanelView extends FrameLayout
         }
         if (w != oldw) {
             post(this::relayoutAllLines);
+            post(this::normalizeButtonRowSpacing);
         }
         fullscreenController.onSizeChanged();
     }
@@ -2029,11 +2034,17 @@ public final class LyricsPanelView extends FrameLayout
         }
         Settings.LYRICS_DUET_COLORS_ENABLED.save(!LyricsDuetColors.isEnabled());
         refreshDuetColors();
+        flashButtonLabel(duetPaletteView,
+                str("morphe_music_lyrics_duet_palette_flash"),
+                duetPaletteLabelResetRunnable, 3000);
     }
 
     private void onDuetPaletteLongPressed() {
         if (isDuetPaletteVisibleForCurrentLyrics()) {
             openDuetPaletteSheet();
+            flashButtonLabel(duetPaletteView,
+                    str("morphe_music_lyrics_duet_palette_flash"),
+                    duetPaletteLabelResetRunnable, 3000);
         }
     }
 
@@ -2043,6 +2054,7 @@ public final class LyricsPanelView extends FrameLayout
 
     private void refreshDuetColors() {
         applyDuetColorSettings();
+        refreshAgentTagColors();
         PlayerLiveLyricsView.onSettingsChanged(false);
     }
 
@@ -2051,6 +2063,7 @@ public final class LyricsPanelView extends FrameLayout
         final int color = LyricsColors.lineTextColor();
         creditView.setTextColor(color);
         shareSelectionCountView.setTextColor(color);
+        offsetSliderBarView.setTextColor(color);
         LyricsViewSupport.applyFooterStyle(footerView);
         LyricsViewSupport.applyFooterStyle(transcribePromptView);
         retintButton(translateView);
@@ -2586,6 +2599,7 @@ public final class LyricsPanelView extends FrameLayout
                 lineRows.add(currentParentRow);
                 sectionTags.add(null);
                 agentTags.add(null);
+                agentTagColors.add(0);
                 lineUnsungSpans.add(null);
                 lineIsBackground.add(true);
                 return;
@@ -2616,9 +2630,7 @@ public final class LyricsPanelView extends FrameLayout
             final String agentName = agentChanged && agentNames != null
                     ? agentNames.get(agentId) : null;
             TextView agentTag = createSectionTag(context, agentName);
-            if (agentTag != null && duetColor != 0) {
-                agentTag.setTextColor(0xEB000000 | (duetColor & 0x00FFFFFF));
-            }
+            applyAgentTagColor(agentTag, duetColor);
 
             if (sectionTag != null || agentTag != null) {
                 final boolean centeredForLayout = isCenteredForLayout(line.isCentered(),
@@ -2642,6 +2654,7 @@ public final class LyricsPanelView extends FrameLayout
             lineRows.add(lineRow);
             sectionTags.add(sectionTag);
             agentTags.add(agentTag);
+            agentTagColors.add(duetColor);
             lineUnsungSpans.add(null);
             lineIsBackground.add(false);
         }
@@ -4462,8 +4475,8 @@ public final class LyricsPanelView extends FrameLayout
             }
             clipboard.setPrimaryClip(ClipData.newPlainText("lyrics", text.toString()));
             Utils.showToastShort(str("morphe_music_lyrics_copied"));
-            setButtonLabel(copyView, str("morphe_music_lyrics_copied"), true);
-            handler.postDelayed(() -> setButtonLabel(copyView, null, false), 1500);
+            flashButtonLabel(copyView, str("morphe_music_lyrics_copied"),
+                    copyLabelResetRunnable, 1500);
         } catch (Exception ex) {
             Logger.printException(() -> "onCopyClicked failure", ex);
         }
@@ -4513,10 +4526,8 @@ public final class LyricsPanelView extends FrameLayout
                             return;
                         }
                         Utils.showToastShort("Saved to " + savedPath);
-                        if (copyView != null) {
-                            setButtonLabel(copyView, str("morphe_music_lyrics_saved"), true);
-                            handler.postDelayed(() -> setButtonLabel(copyView, null, false), 1500);
-                        }
+                        flashButtonLabel(copyView, str("morphe_music_lyrics_saved"),
+                                copyLabelResetRunnable, 1500);
                     });
                 } catch (Exception ex) {
                     Logger.printDebug(() -> "onCopyLongPressed failure", ex);
@@ -5306,6 +5317,16 @@ public final class LyricsPanelView extends FrameLayout
         }
     }
 
+    private void updateDuetPaletteLabel() {
+        if (duetPaletteView != null) {
+            setButtonLabel(duetPaletteView, null, LyricsDuetColors.isEnabled());
+        }
+    }
+
+    private void resetCopyLabel() {
+        setButtonLabel(copyView, null, false);
+    }
+
 
     /** Height of the region rendered above the original line, i.e. how far the main lyric sits below the row top. */
     private int mainLineOffset(TextView lineView) {
@@ -5896,6 +5917,7 @@ public final class LyricsPanelView extends FrameLayout
         lineRows.clear();
         sectionTags.clear();
         agentTags.clear();
+        agentTagColors.clear();
         lineWordSpans.clear();
         lineReadingSpans.clear();
         lineOriginalStarts.clear();
@@ -6843,6 +6865,35 @@ public final class LyricsPanelView extends FrameLayout
         return tag;
     }
 
+    private static void applyAgentTagColor(@Nullable TextView tag, int duetColor) {
+        if (tag == null) {
+            return;
+        }
+        if (duetColor != 0) {
+            final int rgb = duetColor & 0x00FFFFFF;
+            tag.setTextColor(0xEB000000 | rgb);
+            if (tag.getBackground() instanceof PillDrawable pill) {
+                pill.setBaseColor(rgb);
+            }
+        } else {
+            tag.setTextColor(0xEB000000 | (LyricsColors.lineTextColor() & 0x00FFFFFF));
+            if (tag.getBackground() instanceof PillDrawable pill) {
+                pill.setBaseColor(LyricsColors.lineTextColor());
+            }
+        }
+    }
+
+    private void refreshAgentTagColors() {
+        Lyrics current = lyrics;
+        final LyricsDuetColors.DuetPlan plan = LyricsDuetColors.activePlanFor(current);
+        for (int i = 0; i < agentTags.size(); i++) {
+            final int color = i < agentTagColors.size() && plan.colorForLine(i) != 0
+                    ? plan.colorForLine(i) : 0;
+            agentTagColors.set(i, color);
+            applyAgentTagColor(agentTags.get(i), color);
+        }
+    }
+
     private FrameLayout.LayoutParams tagRowLayoutParams(int lineIndex, boolean showSection) {
         FrameLayout.LayoutParams params = slotLayoutParams();
         applyTagRowMargins(params, lineIndex, showSection);
@@ -6963,7 +7014,16 @@ public final class LyricsPanelView extends FrameLayout
     }
 
     void normalizeButtonRowSpacing() {
+        // On a narrow/portrait width the gap tightens so all icon pills stay on screen; a label
+        // that would still overflow is caught by the pre-expansion prediction in flashButtonLabel.
         int gap = Dim.dp12;
+        int available = buttonRow.getWidth();
+        if (available <= 0) {
+            available = getWidth();
+        }
+        if (available > 0 && available < Dim.dp(320)) {
+            gap = Dim.dp4;
+        }
         boolean firstShown = true;
         for (int i = 0; i < buttonRow.getChildCount(); i++) {
             View child = buttonRow.getChildAt(i);
@@ -7925,9 +7985,64 @@ public final class LyricsPanelView extends FrameLayout
 
     private void flashButtonLabel(@Nullable TextView button, @Nullable String text,
                                   Runnable reset, long durationMs) {
-        setButtonLabel(button, text, true);
         handler.removeCallbacks(reset);
         handler.postDelayed(reset, durationMs);
+        // Predict before changing the text: if growing this pill would push the row past the
+        if (button == null || !Utils.isNotEmpty(text)
+                || labelRowFits(button, text, toolbarAvailableWidth())) {
+            setButtonLabel(button, text, true);
+        }
+    }
+
+    /**
+     * Predicts the row width with {@code button} showing {@code text}: every other visible
+     * button at its icon-only width, plus this button's expanded width, plus the gaps between
+     * them. Falls back to the screen width on a transient zero pass.
+     */
+    private boolean labelRowFits(TextView button, String text, int availableWidth) {
+        if (availableWidth <= 0) {
+            return true;  // unknown width is not proof of overflow; show the label
+        }
+        Drawable startIcon = button.getCompoundDrawablesRelative()[0];
+        int iconWidth = startIcon == null ? 0 : startIcon.getBounds().width();
+        int thisExpanded = ToolbarLabelFit.expandedWidth(
+                ToolbarLabelFit.iconOnlyWidth(button.getPaddingLeft(), button.getPaddingRight(), iconWidth),
+                button.getPaint().measureText(text), button.getCompoundDrawablePadding());
+        int rowWidth = 0;
+        int shown = 0;
+        for (int i = 0; i < buttonRow.getChildCount(); i++) {
+            View child = buttonRow.getChildAt(i);
+            if (child.getVisibility() == GONE) {
+                continue;
+            }
+            int gap = 0;
+            if (child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mlp) {
+                gap = mlp.leftMargin + mlp.rightMargin;
+            }
+            if (child == button) {
+                rowWidth += thisExpanded + gap;
+            } else if (child instanceof TextView other) {
+                Drawable icon = other.getCompoundDrawablesRelative()[0];
+                int otherIcon = icon == null ? 0 : icon.getBounds().width();
+                rowWidth += ToolbarLabelFit.iconOnlyWidth(
+                        other.getPaddingLeft(), other.getPaddingRight(), otherIcon) + gap;
+            } else {
+                rowWidth += Math.max(0, child.getWidth()) + gap;
+            }
+            shown++;
+        }
+        return ToolbarLabelFit.fits(rowWidth + Dim.dp4, availableWidth);
+    }
+
+    private int toolbarAvailableWidth() {
+        int total = buttonRow.getWidth();
+        if (total <= 0) {
+            total = getWidth();
+        }
+        if (total <= 0) {
+            total = getResources().getDisplayMetrics().widthPixels;
+        }
+        return total;
     }
 
 

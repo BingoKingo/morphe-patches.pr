@@ -427,7 +427,11 @@ final class LyricsFullscreenController {
     }
 
     void applyTextColorOverride() {
-        LyricsColors.applyFullscreenOverride(LyricsBackgroundStyle.resolveSurfaceTextColor(true));
+        boolean keepAppColors = LyricsBackgroundStyle.isDefaultTextColorSlot(
+                LyricsBackgroundStyle.savedTextColorSlot(true))
+                && !LyricsBackgroundStyle.hasLightSolidBackground(true);
+        LyricsColors.applyFullscreenOverride(keepAppColors
+                ? null : LyricsBackgroundStyle.resolveSurfaceTextColor(true));
     }
 
     /** Re-tints the fullscreen button with the current lyric color. Called from the panel's
