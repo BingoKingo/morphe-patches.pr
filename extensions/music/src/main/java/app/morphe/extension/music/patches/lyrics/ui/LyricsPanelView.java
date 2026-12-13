@@ -1148,7 +1148,7 @@ public final class LyricsPanelView extends FrameLayout
             for (int c = 0; c < row.getChildCount(); c++) {
                 View child = row.getChildAt(c);
                 if (child instanceof FrameLayout
-                        && child.getLayoutParams() instanceof LinearLayout.LayoutParams tagLp) {
+                        && child.getLayoutParams() instanceof ViewGroup.MarginLayoutParams tagLp) {
                     final int negLeft = -row.getPaddingLeft();
                     final int negRight = -row.getPaddingRight();
                     if (tagLp.leftMargin != negLeft || tagLp.rightMargin != negRight) {
