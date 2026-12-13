@@ -37,6 +37,7 @@ import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.requests.LyricsRequests;
 import app.morphe.extension.music.patches.lyrics.storage.ImportedLyricsStore;
+import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.music.settings.preference.ThemedInput;
 import app.morphe.extension.music.shared.VideoInformation;
 import app.morphe.extension.shared.ResourceUtils;
