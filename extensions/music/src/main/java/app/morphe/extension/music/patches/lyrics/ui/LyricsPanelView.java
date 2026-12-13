@@ -35,7 +35,6 @@ import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextPaint;
-import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
 import android.text.style.AlignmentSpan;
 import android.text.style.ClickableSpan;
@@ -6849,7 +6848,6 @@ public final class LyricsPanelView extends FrameLayout
         tag.setTypeface(LyricsFontManager.mainTypeface());
         LyricsViewSupport.applyLyricsBoldPaint(tag.getPaint());
         tag.setSingleLine(true);
-        tag.setEllipsize(TextUtils.TruncateAt.END);
         tag.setGravity(Gravity.CENTER);
         tag.setIncludeFontPadding(false);
         tag.setBackground(new PillDrawable());
@@ -7593,11 +7591,7 @@ public final class LyricsPanelView extends FrameLayout
         return LyricsViewSupport.currentTextSizeSp(isFullscreen());
     }
 
-    /**
-     * Applies the tag's size, padding and width cap from the current text size. The padding
-     * compensates the letter spacing left after the last glyph so the text stays optically
-     * centered, and the cap keeps a long label inside the lyrics container.
-     */
+    /** Applies the tag's text size and symmetric padding from the current text size. */
     private void applyTagMetrics(TextView tag) {
         if (tag == null) {
             return;
@@ -7608,15 +7602,7 @@ public final class LyricsPanelView extends FrameLayout
         final int insetH = LyricsViewSupport.sectionTagPaddingHorizontal(tag.getContext(), textSize);
         final int insetV = LyricsViewSupport.scaledPixels(tag.getContext(),
                 SECTION_TAG_PADDING_VERTICAL_FACTOR, textSize);
-        final int trailing = Math.round(SECTION_TAG_LETTER_SPACING * tag.getTextSize());
-        tag.setPadding(insetH, insetV, Math.max(0, insetH - trailing), insetV);
-        if (linesContainer != null) {
-            final int contentW = linesContainer.getWidth()
-                    - linesContainer.getPaddingLeft() - linesContainer.getPaddingRight();
-            if (contentW > 0) {
-                tag.setMaxWidth(contentW);
-            }
-        }
+        tag.setPadding(insetH, insetV, insetH, insetV);
     }
 
     public void applyTextSize() {
