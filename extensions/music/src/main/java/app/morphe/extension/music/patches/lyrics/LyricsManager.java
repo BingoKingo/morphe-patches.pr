@@ -40,6 +40,8 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import app.morphe.extension.assistant.LyricsEmbeddingBridge;
+import app.morphe.extension.music.patches.lyrics.derive.OfflineTranscription;
+import app.morphe.extension.music.patches.lyrics.derive.QuickLRCClient;
 import app.morphe.extension.music.patches.lyrics.derive.SectionDetector;
 import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.LyricsBracketSplitter;
@@ -345,7 +347,12 @@ public final class LyricsManager {
         listeners.remove(listener);
     }
 
+    /** @return The URI of the playing track, or null when not known. */
     @Nullable
+    public Uri getCurrentMediaUri() {
+        return currentMediaUri;
+    }
+
     public TrackInfo getCurrentTrack() {
         return currentTrack;
     }
@@ -435,6 +442,17 @@ public final class LyricsManager {
                 listener.onTemporaryOffsetChanged(ms);
             } catch (Exception ex) {
                 Logger.printException(() -> "Temporary offset listener failure", ex);
+            }
+        }
+    }
+
+    /** Main thread. Notifies observers that a snapshot preset is ready to review. */
+    public void notifySnapshotAligned() {
+        for (Listener listener : new ArrayList<>(listeners)) {
+            try {
+                listener.onSnapshotAligned();
+            } catch (Exception ex) {
+                Logger.printException(() -> "Snapshot listener failure", ex);
             }
         }
     }
@@ -1827,6 +1845,20 @@ public final class LyricsManager {
             }
         }
 
+        // Reuse generated LRC so locally transcribed lyrics survive track changes and restarts.
+        // Local transcription only exists while QuickLRC is on, so its cache does too.
+        if (Settings.LYRICS_LOCAL_TRANSCRIBE_ENABLED.get()
+                && QuickLRCClient.isConfigured()
+                && !LyricsMatch.isInstrumentalTitle(track)) {
+            Lyrics generated = OfflineTranscription.loadGenerated(preferenceVideoId, currentMediaUri);
+            if (generated != null && LyricsMatch.isValidLyrics(generated, track)) {
+                publishFromLookup(id, generated);
+                if (!suppressed) {
+                    return;
+                }
+            }
+        }
+
         if (LyricsMatch.isInstrumentalTitle(track)) {
             publishFromLookup(id, Lyrics.INSTRUMENTAL);
             return;
@@ -2952,6 +2984,10 @@ public final class LyricsManager {
 
         /** Called when the temporary offset changes outside the panel's own drag. */
         default void onTemporaryOffsetChanged(int offsetMs) {
+        }
+
+        /** Called after a fingerprint snapshot produced a preset, so the sheet can be opened. */
+        default void onSnapshotAligned() {
         }
     }
 

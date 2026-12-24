@@ -154,10 +154,20 @@ public final class CastingPatch {
 
     /**
      * Injection point. Replaces the AudioTrack write of the ExoPlayer audio sink.
-     * Also used by the Sound Studio effects of Smart loudness control, which change the audio
+     *
+     * <p>Also used by the Sound Studio effects of Smart loudness control, which change the audio
      * both on the phone and on a speaker, and by the Spectrogram, which shows the changed audio.
+     *
+     * <p>Three independent consumers share this single hook: speaker casting (only while a speaker
+     * is connected), the Spectrogram (only while enabled) and lyrics fingerprint capture (only
+     * while a snapshot is active). None requires another. When the Casting patch is not applied
+     * this hook is absent and the fingerprint feature degrades gracefully via its hook-probe timeout.
      */
     public static int writeAudio(AudioTrack track, ByteBuffer buffer, int sizeInBytes, int writeMode) {
+        // Also tells the fingerprint capture that this hook exists, even while the player is
+        // buffering and has not produced any PCM yet.
+        app.morphe.extension.music.patches.lyrics.fingerprint.FingerprintCapture.markHookSeen();
+
         ByteBuffer audio = SoundFxEngine.processAudio(track, buffer, sizeInBytes);
         final int position = audio.position();
         final int written = track.write(audio, audio == buffer ? sizeInBytes : audio.remaining(), writeMode);
@@ -172,12 +182,21 @@ public final class CastingPatch {
         try {
             final boolean streaming = isStreamingToSpeaker();
             final boolean spectrogram = SpectrogramPatch.isEnabled();
-            if (!streaming && !spectrogram) return;
+            final boolean capturing =
+                    app.morphe.extension.music.patches.lyrics.fingerprint.FingerprintCapture.isCapturing();
+            if (!streaming && !spectrogram && !capturing) return;
 
             ByteBuffer copy = audio.duplicate();
             copy.position(position);
             copy.limit(position + written);
             if (spectrogram) SpectrogramPatch.onAudioWritten(track, copy.duplicate());
+            if (capturing) {
+                // Every consumer needs the just-written bytes, so duplicate separately.
+                // The processed audio is the same performance (only EQ/loudness changed),
+                // which is enough for envelope correlation.
+                app.morphe.extension.music.patches.lyrics.fingerprint.FingerprintCapture.onPcm(
+                        track, copy.duplicate());
+            }
             if (streaming) SpeakerManager.onAudioWritten(track, copy);
         } catch (Exception ex) {
             Logger.printException(() -> "onAudioWritten failure", ex);

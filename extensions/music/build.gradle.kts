@@ -23,6 +23,7 @@ dependencies {
     providedByOtherExtensions(project(":extensions:shared:library"))
     providedByOtherExtensions(project(":extensions:shared-youtube:library"))
     providedByOtherExtensions(project(":extensions:assistant:library"))
+    providedByOtherExtensions(project(":extensions:transcribe:library"))
 
     compileOnly(project(":extensions:shared-youtube:stub"))
     compileOnly(project(":extensions:youtube:stub"))

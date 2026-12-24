@@ -45,6 +45,7 @@ public final class LyricsDirectories {
     public static final String FONT = "font";
     public static final String BACKGROUND = "background";
     public static final String IMPORTED = "imported";
+    public static final String GENERATED = "generated";
 
     private static final String ROOT_NAME = "morphe_lyrics";
     private static final List<String> NO_BACKUP_NAMES = Arrays.asList(ROMAN_DICT, WORD_DICT);

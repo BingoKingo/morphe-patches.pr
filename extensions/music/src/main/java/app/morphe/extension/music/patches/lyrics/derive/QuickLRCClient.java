@@ -109,11 +109,13 @@ public final class QuickLRCClient {
     @SuppressWarnings("ConstantValue")
     public static void transcribe(String videoId, @Nullable String lyrics,
                                   BooleanSupplier stillWanted, Callback callback) {
-        String key = Settings.LYRICS_TRANSCRIBE_KEY.get();
-        if (key == null || key.trim().isEmpty()) {
+        // The switch gates the service as a whole, not only the settings UI: direct callers
+        // must not be able to spend credits while QuickLRC is turned off.
+        if (!isConfigured()) {
             Utils.runOnMainThread(() -> callback.onTranscribed(null, Failure.NO_KEY));
             return;
         }
+        String key = Settings.LYRICS_TRANSCRIBE_KEY.get();
         String source = videoId == null ? "" : videoId.trim();
         if (source.isEmpty()) {
             Utils.runOnMainThread(() -> callback.onTranscribed(null, Failure.UNSUPPORTED_SOURCE));

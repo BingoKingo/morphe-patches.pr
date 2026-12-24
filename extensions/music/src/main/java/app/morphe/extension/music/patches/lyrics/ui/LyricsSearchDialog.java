@@ -24,12 +24,17 @@ import androidx.annotation.Nullable;
 import java.util.List;
 
 import app.morphe.extension.music.patches.lyrics.LyricsManager;
+import app.morphe.extension.music.patches.lyrics.SponsorBlockPresets;
+import app.morphe.extension.music.patches.lyrics.fingerprint.FingerprintAligner;
+import app.morphe.extension.music.patches.lyrics.fingerprint.FingerprintCapture;
+import app.morphe.extension.music.patches.lyrics.derive.OfflineTranscription;
 import app.morphe.extension.music.patches.lyrics.derive.QuickLRCClient;
 import app.morphe.extension.music.patches.lyrics.derive.SectionDetector;
 import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.requests.LyricsRequests;
 import app.morphe.extension.music.patches.lyrics.storage.ImportedLyricsStore;
+import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.music.settings.preference.ThemedInput;
 import app.morphe.extension.music.shared.SheetButtons;
 import app.morphe.extension.music.shared.VideoInformation;
@@ -67,6 +72,15 @@ final class LyricsSearchDialog {
 
         void startTranscription(@Nullable String lyricsText);
 
+        /** Whether any transcription route is available for the current track. */
+        boolean canOfferTranscription();
+
+        /** Whether the current route transcribes on-device (language picker included). */
+        boolean useLocalTranscription();
+
+        /** Whether the on-device route will align the shown line-timed lyrics in place. */
+        boolean useLocalAlignment();
+
         void setDialogAlignButton(TextView button);
 
         void setDialogSectionButton(TextView button);
@@ -78,6 +92,21 @@ final class LyricsSearchDialog {
         void toastError(String message);
 
         void onConfirmSearch(String title, String artist, boolean defaultTerms);
+
+        /** Opens the SponsorBlock sheet landing on the preset tab (fingerprint snapshot flow). */
+        void openSponsorBlockPresets();
+
+        /** Whether the current video has SponsorBlock history the user has not seen yet. */
+        boolean hasUnseenHistory();
+    }
+
+    /** Morphe teal dot, matching NewSettingsIndicator.DOT_COLOR. */
+    private static android.graphics.drawable.Drawable createTealDot() {
+        android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        dot.setColor(0xFF00AFAE);
+        dot.setSize(Dim.dp(8), Dim.dp(8));
+        return dot;
     }
 
     private LyricsSearchDialog() {
@@ -165,19 +194,24 @@ final class LyricsSearchDialog {
 
         // Sits with the terms rather than in the button row, which this dialog leaves empty: it
         // reuses the same two fields rather than searching on its own. Read at open time, so the
-        // button follows the key on disk rather than whatever was there when the class loaded.
-        // Transcribe needs a video id to align against.
-        if (canSearch && QuickLRCClient.isConfigured()
-                && !VideoInformation.getVideoId().isEmpty()) {
+        // button follows the settings on disk rather than whatever was there when the class
+        // loaded. Which route runs (on-device vs QuickLRC) is the panel's call; this button
+        // only mirrors it, including offering the tap that applies a finished result.
+        if (canSearch && (callbacks.canOfferTranscription()
+                || callbacks.getPendingAlignment() != null)) {
             Button transcribeButton = CustomDialog.createButton(context, "", null);
             addTallButton(content, transcribeButton);
 
             Lyrics pendingAlignment = callbacks.getPendingAlignment();
             transcribeButton.setText(pendingAlignment != null
                     ? str("morphe_music_lyrics_transcribe_apply_align")
-                    : QuickLRCClient.isRunning()
+                    : QuickLRCClient.isRunning() || OfflineTranscription.isRunning()
                       ? str("morphe_music_lyrics_transcribe_aligning")
-                      : str("morphe_music_lyrics_transcribe_align"));
+                      : str(callbacks.useLocalAlignment()
+                            ? "morphe_music_lyrics_transcribe_local_align_prompt"
+                            : callbacks.useLocalTranscription()
+                              ? "morphe_music_lyrics_transcribe_local_prompt"
+                              : "morphe_music_lyrics_transcribe_align"));
             callbacks.setDialogAlignButton(transcribeButton);
 
             transcribeButton.setOnClickListener(view -> {
@@ -186,8 +220,14 @@ final class LyricsSearchDialog {
                     if (dialogRef[0] != null) dialogRef[0].dismissImmediately();
                     return;
                 }
-                if (QuickLRCClient.isRunning()) {
+                if (QuickLRCClient.isRunning() || OfflineTranscription.isRunning()) {
                     callbacks.cancelTranscription(true);
+                    return;
+                }
+                if (callbacks.useLocalTranscription()) {
+                    // The panel's language picker should not stack on this dialog.
+                    if (dialogRef[0] != null) dialogRef[0].dismissImmediately();
+                    callbacks.startTranscription(null);
                     return;
                 }
                 Lyrics current = callbacks.getCurrentLyrics();
@@ -228,6 +268,88 @@ final class LyricsSearchDialog {
             });
         }
 
+        // Fingerprint "snapshot" links an audio-only version to a music video. Gated on the same
+        // SB switch as the rest of the lyrics/SB integration. The AudioTrack hook lives in the
+        // Casting patch; if it is absent, FingerprintCapture reports it via its hook-probe timeout.
+        if (Settings.LYRICS_SB_MATCHING.get() && !VideoInformation.getVideoId().isEmpty()) {
+            Button snapshotButton = CustomDialog.createButton(context, "", null);
+            ThemedInput.addButton(content, snapshotButton);
+
+            Runnable refreshSnapshotButton = () -> {
+                final String currentVideo = VideoInformation.getVideoId();
+                if (FingerprintCapture.isCapturing()) {
+                    snapshotButton.setText(str("morphe_music_lyrics_snapshot_capturing",
+                            FingerprintCapture.progressSeconds(),
+                            FingerprintCapture.CAPTURE_DURATION_MS / 1000));
+                } else if (FingerprintCapture.isBaseReady()) {
+                    snapshotButton.setText(str("morphe_music_lyrics_snapshot_ready"));
+                } else if (SponsorBlockPresets.hasFor(currentVideo)) {
+                    snapshotButton.setText(str("morphe_music_lyrics_snapshot_open_presets"));
+                } else {
+                    snapshotButton.setText(str("morphe_music_lyrics_snapshot_button"));
+                }
+                // New-history dot: teal (same as NewSettingsIndicator), cleared once seen.
+                // Pending history is reported by the panel through the callbacks interface.
+                if (!Settings.LYRICS_SB_HISTORY_SEEN.get() && callbacks.hasUnseenHistory()) {
+                    snapshotButton.setCompoundDrawablesWithIntrinsicBounds(null, null,
+                            createTealDot(), null);
+                } else {
+                    snapshotButton.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+                }
+            };
+            refreshSnapshotButton.run();
+
+            snapshotButton.setOnClickListener(view -> {
+                final String currentVideo = VideoInformation.getVideoId();
+                if (FingerprintCapture.isCapturing()) {
+                    // Finish the first pass here; the second pass will match this length.
+                    FingerprintCapture.stop();
+                    refreshSnapshotButton.run();
+                    return;
+                }
+                if (FingerprintCapture.isBaseReady()) {
+                    // The second pass normally starts by itself when the video id changes.
+                    // Tapping is the manual fallback for players that reuse the same id.
+                    if (currentVideo.isEmpty()
+                            || currentVideo.equals(FingerprintCapture.baseVideoId())) {
+                        Utils.showToastShort(str("morphe_music_lyrics_snapshot_same_video"));
+                        return;
+                    }
+                    FingerprintCapture.startAlign(currentVideo);
+                    refreshSnapshotButton.run();
+                    return;
+                }
+                if (SponsorBlockPresets.hasFor(currentVideo)) {
+                    // Alignment already filled the presets: review and submit them.
+                    Settings.LYRICS_SB_HISTORY_SEEN.save(true);
+                    callbacks.openSponsorBlockPresets();
+                    if (dialogRef[0] != null) {
+                        dialogRef[0].dismissImmediately();
+                    }
+                    return;
+                }
+                // Seek to the very start so both captures share the same content position.
+                VideoInformation.seekTo(0);
+                FingerprintCapture.setCallback(new FingerprintCapture.Callback() {
+                    @Override public void onCaptureProgress(int seconds) {
+                        refreshSnapshotButton.run();
+                    }
+                    @Override public void onBaseCaptured() {
+                        refreshSnapshotButton.run();
+                    }
+                    @Override public void onAligned(FingerprintAligner.Result result,
+                                                    String baseId, String targetId) {
+                        refreshSnapshotButton.run();
+                    }
+                    @Override public void onFailed() {
+                        refreshSnapshotButton.run();
+                    }
+                });
+                FingerprintCapture.startBase(currentVideo);
+                refreshSnapshotButton.run();
+            });
+        }
+
         LinearLayout sheet = SheetBottomDialog.createMainLayout(context);
         sheet.setPadding(Dim.dp(20), 0, Dim.dp(20), Dim.dp(16));
         sheet.addView(SheetBottomDialog.createTitle(context,
@@ -236,6 +358,8 @@ final class LyricsSearchDialog {
         dialogRef[0] = dialog;
         dialog.setOnDismissListener(d -> {
             dialogRef[0] = null;
+            // Progress refreshes target this dialog's button; the capture itself keeps running.
+            FingerprintCapture.clearCallback();
             callbacks.onSearchDialogDismiss();
         });
 

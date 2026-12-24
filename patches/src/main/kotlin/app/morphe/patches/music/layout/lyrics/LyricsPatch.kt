@@ -153,6 +153,8 @@ val lyricsPatch = patch(
     // Including it here means the lyrics patch works whether or not Settings assistant is selected.
     extendWith("extensions/assistant.mpe")
 
+    extendWith("extensions/transcribe.mpe")
+
     execute {
         PreferenceScreen.LYRICS.addPreferences(
             SwitchPreference("morphe_music_lyrics_enabled", summary = true),

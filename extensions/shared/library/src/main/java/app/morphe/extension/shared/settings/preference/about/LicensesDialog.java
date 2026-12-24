@@ -32,11 +32,15 @@ class LicensesDialog extends AboutWebViewDialog {
 
     // Licenses for all software bundled with Morphe MPP Patches, or downloaded by a patch.
     private static final List<License> dependencies = List.of(
+            new License("3D-Speaker", LicenseContent.APACHE_2),
             new License("Android Hidden API Bypass", LicenseContent.APACHE_2),
             new License("AndroidX Annotation", LicenseContent.APACHE_2),
             new License("AndroidX Core", LicenseContent.APACHE_2),
             new License("AndroidX JavaScriptEngine", LicenseContent.APACHE_2),
             new License("Apache Commons Collections", LicenseContent.APACHE_2),
+            new License("Apache Commons Compress", LicenseContent.APACHE_2),
+            new License("Apache Commons IO", LicenseContent.APACHE_2),
+            new License("Apache Commons Lang", LicenseContent.APACHE_2),
             new License("CLDR", List.of(LicenseContent.CLDR_NOTICE, LicenseContent.UNICODE_3)),
             new License("Expat", LicenseContent.EXPAT),
             new License("fastfilter_java", LicenseContent.APACHE_2),
@@ -58,10 +62,14 @@ class LicensesDialog extends AboutWebViewDialog {
             new License("libunibreak", LicenseContent.LIBUNIBREAK),
             new License("LiteRT-LM", LicenseContent.APACHE_2),
             new License("Lucide", LicenseContent.LUCIDE),
+            new License("JNA", LicenseContent.APACHE_2),
             new License("ML Kit", LicenseContent.ML_KIT),
+            new License("Montreal Forced Aligner models", LicenseContent.MFA_MODELS),
             new License("Morphe", List.of(LicenseContent.MORPHE_NOTICE, LicenseContent.GPL_3)),
             new License("Phosphor Icons", LicenseContent.PHOSPHOR_ICONS),
             new License("pinyin-pro-data", LicenseContent.PINYIN_PRO_DATA),
+            new License("OpenAI Whisper", LicenseContent.WHISPER_NOTICE),
+            new License("pyannote segmentation", LicenseContent.PYANNOTE_NOTICE),
             new License("PyThaiNLP", List.of(LicenseContent.PYTHAINLP_NOTICE, LicenseContent.APACHE_2,
                     LicenseContent.CC0_1_0)),
             new License("Stopwords ISO", LicenseContent.STOPWORDS_ISO),
@@ -69,6 +77,7 @@ class LicensesDialog extends AboutWebViewDialog {
                     LicenseContent.PARANAMES, LicenseContent.WIKIDATA_GAZETTEER)),
             new License("Protocol Buffers", LicenseContent.PROTOCOL_BUFFERS),
             new License("QuackJS", LicenseContent.GPL_3),
+            new License("sherpa-onnx", LicenseContent.APACHE_2),
             new License("rime-cantonese", LicenseContent.RIME_CANTONESE),
             new License("SudachiDict", List.of(LicenseContent.SUDACHI_NOTICE, LicenseContent.APACHE_2)),
             new License("Tabler Icons", LicenseContent.TABLER_ICONS),
@@ -1269,6 +1278,41 @@ class LicensesDialog extends AboutWebViewDialog {
                 
                 What the lyrics patch stores is the Jyutping reading of each word, taken from
                 jyut6ping3.words.dict.yaml.
+                """);
+
+        static final LicenseContent MFA_MODELS = new LicenseContent("Creative Commons Attribution 4.0", """
+                Montreal Forced Aligner acoustic models
+                https://github.com/MontrealCorpusTools/mfa-models
+
+                Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+                https://creativecommons.org/licenses/by/4.0/legalcode
+
+                The forced-alignment model packs the lyrics patch downloads are the
+                pretrained acoustic models of the Montreal Forced Aligner project,
+                used unmodified apart from keeping the files forced alignment needs;
+                the pronunciation lexicon is generated on device from each model's
+                upstream dictionary.
+                """);
+
+        static final LicenseContent WHISPER_NOTICE = mitWithNotes("""
+                OpenAI Whisper
+                https://github.com/openai/whisper
+
+                Copyright (c) 2022 OpenAI
+                """, """
+                The Whisper large-v3-turbo model the lyrics patch downloads for
+                on-device transcription is the sherpa-onnx int8 conversion of
+                OpenAI's distil-whisper / large-v3-turbo checkpoint.
+                """);
+
+        static final LicenseContent PYANNOTE_NOTICE = mitWithNotes("""
+                pyannote segmentation 3.0
+                https://huggingface.co/pyannote/segmentation-3.0
+
+                Copyright (c) 2022 CNRS
+                """, """
+                The speaker segmentation model the lyrics patch downloads for
+                duet singer identification, as converted for sherpa-onnx.
                 """);
 
         static final LicenseContent SUDACHI_NOTICE = new LicenseContent("NOTICE", """

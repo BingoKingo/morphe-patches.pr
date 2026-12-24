@@ -259,6 +259,12 @@ public class Settings extends SharedYouTubeSettings {
     public static final StringSetting LYRICS_AI_KEYWORD_PROMPT = new StringSetting("morphe_music_lyrics_ai_keyword_prompt", OpenAIClient.KEYWORD_PROMPT, false, parent(LYRICS_ENABLED));
     public static final StringSetting LYRICS_TRANSCRIBE_KEY = new StringSetting("morphe_music_lyrics_transcribe_key", "", ImportExport.INCLUDE_SENSITIVE, parent(LYRICS_ENABLED));
     public static final BooleanSetting LYRICS_QUICKLRC_ENABLED = new BooleanSetting("morphe_music_lyrics_quicklrc_enabled", FALSE, false, parent(LYRICS_ENABLED));
+    /** Prefer on-device transcription when its models are ready. Only usable while QuickLRC is on. */
+    public static final BooleanSetting LYRICS_LOCAL_TRANSCRIBE_ENABLED = new BooleanSetting("morphe_music_lyrics_local_transcribe_enabled", FALSE, false, parentsAll(parent(LYRICS_ENABLED), parent(LYRICS_QUICKLRC_ENABLED)));
+    /** Add word timestamps inside each transcribed line when its aligner is installed. */
+    public static final BooleanSetting LYRICS_LOCAL_WORD_LEVEL_ENABLED = new BooleanSetting("morphe_music_lyrics_local_word_level_enabled", TRUE, false, parentsAll(parent(LYRICS_ENABLED), parent(LYRICS_QUICKLRC_ENABLED)));
+    /** Label each line with its singer (duet roles) when the speaker packs are installed. */
+    public static final BooleanSetting LYRICS_DIARIZATION_ENABLED = new BooleanSetting("morphe_music_lyrics_diarization_enabled", FALSE, false, parentsAll(parent(LYRICS_ENABLED), parent(LYRICS_QUICKLRC_ENABLED)));
     public static final BooleanSetting LYRICS_HIDE_INFO = new BooleanSetting("morphe_music_lyrics_hide_info", FALSE, false, parent(LYRICS_ENABLED));
     public static final BooleanSetting LYRICS_SWAP_TRANS_ROMA = new BooleanSetting("morphe_music_lyrics_swap_trans_roma", FALSE, false, parentsAll(parent(LYRICS_ENABLED), parentsAny(LYRICS_SHOW_TRANSLATE_BUTTON, LYRICS_SHOW_ROMANIZE_BUTTON)));
     public static final String ALIGNMENT_DEFAULT = "default";
@@ -346,6 +352,8 @@ public class Settings extends SharedYouTubeSettings {
     public static final IntegerSetting LYRICS_FULLSCREEN_TEXT_SIZE = new IntegerSetting("morphe_music_lyrics_fullscreen_text_size", 28, false, parent(LYRICS_ENABLED));
     public static final IntegerSetting LYRICS_OFFSET_MS = new IntegerSetting("morphe_music_lyrics_offset_ms", 0, false, parent(LYRICS_ENABLED));
     public static final BooleanSetting LYRICS_SB_MATCHING = new BooleanSetting("morphe_music_lyrics_sb_matching", TRUE, false, parent(LYRICS_ENABLED));
+    /** Whether the user has already seen the SponsorBlock history page (controls the new-history dot). */
+    public static final BooleanSetting LYRICS_SB_HISTORY_SEEN = new BooleanSetting("morphe_music_lyrics_sb_history_seen", FALSE, false, ImportExport.EXCLUDE);
     public static final BooleanSetting LYRICS_MEDIASESSION = new BooleanSetting("morphe_music_lyrics_mediasession", FALSE, false, parent(LYRICS_ENABLED));
     public static final BooleanSetting LYRICS_LYRICINFO_LOCKSCREEN = new BooleanSetting("morphe_music_lyrics_lyricinfo_lockscreen", FALSE, false, parent(LYRICS_ENABLED));
     public static final BooleanSetting LYRICS_MINIPLAYER = new BooleanSetting("morphe_music_lyrics_miniplayer", FALSE, false, parent(LYRICS_ENABLED));

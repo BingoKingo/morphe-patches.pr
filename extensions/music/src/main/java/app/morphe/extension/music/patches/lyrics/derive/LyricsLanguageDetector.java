@@ -14,7 +14,7 @@ import java.util.Map;
 
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.requests.LyricsRequests;
-import app.morphe.extension.music.patches.lyrics.romanizers.ScriptDetector;
+import app.morphe.extension.transcribe.ScriptCounts;
 
 /**
  * Skips the translation and romanization requests when the lyrics are already written in the
@@ -119,15 +119,15 @@ public final class LyricsLanguageDetector {
     private static Category categoryOf(int cp) {
         if (cp <= Character.MAX_VALUE) {
             final char c = (char) cp;
-            if (ScriptDetector.isHan(c)) return Category.HAN;
-            if (ScriptDetector.isKana(c)) return Category.KANA;
-            if (ScriptDetector.isAnyHangul(c)) return Category.HANGUL;
-            if (ScriptDetector.isGreek(c)) return Category.GREEK;
-            if (ScriptDetector.isHebrew(c)) return Category.HEBREW;
-            if (ScriptDetector.isArmenian(c)) return Category.ARMENIAN;
-            if (ScriptDetector.isGeorgian(c)) return Category.GEORGIAN;
-            if (ScriptDetector.isThai(c)) return Category.THAI;
-            if (ScriptDetector.isLatin(c)) return Category.LATIN;
+            if (ScriptCounts.isHan(c)) return Category.HAN;
+            if (ScriptCounts.isKana(c)) return Category.KANA;
+            if (ScriptCounts.isAnyHangul(c)) return Category.HANGUL;
+            if (ScriptCounts.isGreek(c)) return Category.GREEK;
+            if (ScriptCounts.isHebrew(c)) return Category.HEBREW;
+            if (ScriptCounts.isArmenian(c)) return Category.ARMENIAN;
+            if (ScriptCounts.isGeorgian(c)) return Category.GEORGIAN;
+            if (ScriptCounts.isThai(c)) return Category.THAI;
+            if (ScriptCounts.isLatin(c)) return Category.LATIN;
         }
         // Every other script, including Han outside the basic plane.
         return Character.isLetter(cp) ? Category.OTHER : null;
