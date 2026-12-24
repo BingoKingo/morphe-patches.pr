@@ -1340,6 +1340,11 @@ Tap below twice to record a SponsorBlock segment"</string>
     <string name="morphe_music_lyrics_local_stage_aligning">Aligning words…</string>
     <string name="morphe_music_lyrics_local_transcribe_title">On-device lyrics transcription</string>
     <string name="morphe_music_lyrics_models_title">Transcription models</string>
+    <string name="morphe_music_lyrics_models_section_features">Features</string>
+    <string name="morphe_music_lyrics_models_section_required">Required components</string>
+    <string name="morphe_music_lyrics_models_section_asr">Speech recognition</string>
+    <string name="morphe_music_lyrics_models_section_alignment">Word alignment</string>
+    <string name="morphe_music_lyrics_models_section_extensions">Extensions</string>
     <string name="morphe_music_lyrics_models_summary">Manage the shared ONNX runtime and model downloads (%s)</string>
     <string name="morphe_music_lyrics_model_runtime">ONNX runtime</string>
     <string name="morphe_music_lyrics_model_runtime_required">Download the shared ONNX runtime first</string>
@@ -1353,8 +1358,6 @@ Tap below twice to record a SponsorBlock segment"</string>
     <string name="morphe_music_lyrics_model_select">Use</string>
     <string name="morphe_music_lyrics_model_selected">In use</string>
     <string name="morphe_music_lyrics_model_unsupported">Needs a newer ONNX runtime</string>
-    <string name="morphe_music_lyrics_local_word_level_title">Word-level timestamps</string>
-    <string name="morphe_music_lyrics_diarization_title">Identify singers in duets</string>
     <string name="morphe_music_lyrics_model_whisper_turbo">Whisper large-v3-turbo</string>
     <string name="morphe_music_lyrics_model_pyannote">Speaker segmentation (pyannote)</string>
     <string name="morphe_music_lyrics_model_speaker_embedding">Speaker embedding (3D-Speaker)</string>

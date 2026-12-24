@@ -23,6 +23,9 @@ import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -30,12 +33,14 @@ import app.morphe.extension.music.patches.lyrics.derive.QuickLRCClient;
 import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.ui.ChoiceGroup;
 import app.morphe.extension.shared.ui.CustomDialog;
 import app.morphe.extension.shared.ui.Dim;
 import app.morphe.extension.shared.utils.ActivityUtils;
 import app.morphe.extension.transcribe.SharedOnnxRuntime;
 import app.morphe.extension.transcribe.TranscribeModelManager;
 import app.morphe.extension.transcribe.TranscribeModelPack;
+import app.morphe.extension.transcribe.TranscriptionLanguage;
 
 /** Secondary dialog for the on-device transcription fallback and its models. */
 @SuppressWarnings("deprecation")
@@ -96,24 +101,6 @@ public final class LocalTranscribeModelsPreference extends Preference {
             return;
         }
         rows.removeAllViews();
-        rows.addView(createSwitchRow(context,
-                str("morphe_music_lyrics_local_transcribe_title"),
-                Settings.LYRICS_LOCAL_TRANSCRIBE_ENABLED.get(),
-                Settings.LYRICS_LOCAL_TRANSCRIBE_ENABLED::save));
-        Switch wordLevelSwitch = createSwitchRow(context,
-                str("morphe_music_lyrics_local_word_level_title"),
-                Settings.LYRICS_LOCAL_WORD_LEVEL_ENABLED.get(),
-                Settings.LYRICS_LOCAL_WORD_LEVEL_ENABLED::save);
-        // Word timestamps are a property of the local run, so without local transcription
-        // the switch has nothing to act on.
-        wordLevelSwitch.setEnabled(Settings.LYRICS_LOCAL_TRANSCRIBE_ENABLED.get());
-        rows.addView(wordLevelSwitch);
-        Switch diarizationSwitch = createSwitchRow(context,
-                str("morphe_music_lyrics_diarization_title"),
-                Settings.LYRICS_DIARIZATION_ENABLED.get(),
-                Settings.LYRICS_DIARIZATION_ENABLED::save);
-        diarizationSwitch.setEnabled(Settings.LYRICS_LOCAL_TRANSCRIBE_ENABLED.get());
-        rows.addView(diarizationSwitch);
 
         final boolean runtimeInstalled = SharedOnnxRuntime.isRuntimeInstalled(context);
         final boolean busy = SharedOnnxRuntime.isDownloading()
@@ -126,6 +113,54 @@ public final class LocalTranscribeModelsPreference extends Preference {
         header.setPadding(Dim.dp16, 0, Dim.dp16, Dim.dp8);
         rows.addView(header);
 
+        addSectionTitle(context, rows, "morphe_music_lyrics_models_section_features");
+        // Word alignment and singer identification have no switches of their own: each
+        // runs whenever its packs are downloaded, and degrades to line-level lyrics
+        // (with a notice) when they are not.
+        rows.addView(createSwitchRow(context,
+                str("morphe_music_lyrics_local_transcribe_title"),
+                Settings.LYRICS_LOCAL_TRANSCRIBE_ENABLED.get(),
+                Settings.LYRICS_LOCAL_TRANSCRIBE_ENABLED::save));
+
+        addSectionTitle(context, rows, "morphe_music_lyrics_models_section_required");
+        addRuntimeRow(context, rows, busy, runtimeInstalled);
+        for (TranscribeModelPack pack : TranscribeModelPack.ALL) {
+            if (pack.getKind() == TranscribeModelPack.Kind.VAD
+                    || pack.getKind() == TranscribeModelPack.Kind.SEPARATION) {
+                addPackRow(context, rows, pack, busy, runtimeInstalled);
+            }
+        }
+
+        addSectionTitle(context, rows, "morphe_music_lyrics_models_section_asr");
+        addAsrSection(context, rows, busy, runtimeInstalled);
+
+        addSectionTitle(context, rows, "morphe_music_lyrics_models_section_alignment");
+        List<TranscribeModelPack> aligners =
+                new ArrayList<>(TranscribeModelPack.getAlignmentPacks());
+        aligners.sort(Comparator.comparing(pack -> TranscriptionLanguage
+                .fromCode(pack.getLanguageCode()).getDisplayName()));
+        for (TranscribeModelPack pack : aligners) {
+            addPackRow(context, rows, pack, busy, runtimeInstalled);
+        }
+
+        addSectionTitle(context, rows, "morphe_music_lyrics_models_section_extensions");
+        for (TranscribeModelPack pack : TranscribeModelPack.ALL) {
+            if (pack.getKind() == TranscribeModelPack.Kind.SPEAKER_SEGMENTATION
+                    || pack.getKind() == TranscribeModelPack.Kind.SPEAKER_EMBEDDING) {
+                addPackRow(context, rows, pack, busy, runtimeInstalled);
+            }
+        }
+    }
+
+    private static void addSectionTitle(Context context, LinearLayout rows, String key) {
+        TextView title = CustomDialog.createSectionTitle(context, str(key));
+        title.setPadding(Dim.dp16, title.getPaddingTop(), Dim.dp16,
+                title.getPaddingBottom());
+        rows.addView(title);
+    }
+
+    private static void addRuntimeRow(Context context, LinearLayout rows, boolean busy,
+                                      boolean runtimeInstalled) {
         final String runtimeSize = SharedOnnxRuntime.formatSize(context,
                 SharedOnnxRuntime.getDownloadSizeBytes());
         if (SharedOnnxRuntime.isDownloading()) {
@@ -179,100 +214,217 @@ public final class LocalTranscribeModelsPreference extends Preference {
                         refresh(context);
                     });
         }
+    }
 
-        TranscribeModelPack selectedAsr = TranscribeModelManager.getSelectedAsrPack();
-        for (TranscribeModelPack pack : TranscribeModelPack.ALL) {
-            final boolean installed = TranscribeModelManager.isPackInstalled(context, pack);
-            final boolean selectable = pack.getKind() == TranscribeModelPack.Kind.ASR;
-            final boolean isSelected = pack.equals(selectedAsr);
-            final boolean supported = !selectable
-                    || TranscribeModelManager.isAsrPackSupported(context, pack);
-            final String sizeText = SharedOnnxRuntime.formatSize(context,
-                    pack.getTotalDownloadSizeBytes())
-                    + (pack.isBeta() ? " · Beta" : "");
-            final boolean active = TranscribeModelManager.getDownloadingPack() == pack;
+    /** One downloadable pack row: cancel while downloading, delete when installed, download otherwise. */
+    private static void addPackRow(Context context, LinearLayout rows, TranscribeModelPack pack,
+                                   boolean busy, boolean runtimeInstalled) {
+        final boolean installed = TranscribeModelManager.isPackInstalled(context, pack);
+        final String sizeText = SharedOnnxRuntime.formatSize(context,
+                pack.getTotalDownloadSizeBytes())
+                + (pack.isBeta() ? " · Beta" : "");
+        final boolean active = TranscribeModelManager.getDownloadingPack() == pack;
 
-            if (active) {
-                addRow(context, rows, labelFor(pack), packStatus(),
-                        str("morphe_settings_assistant_model_cancel"), true,
-                        v -> {
-                            TranscribeModelManager.cancelDownload();
-                            refresh(context);
-                        });
-            } else if (installed) {
-                String subtitle = selectable && isSelected
-                        ? str("morphe_music_lyrics_model_selected")
-                        : !selectable || supported
-                          ? str("morphe_music_lyrics_model_state_installed")
-                          : str("morphe_music_lyrics_model_unsupported");
-                boolean canUse = selectable && !isSelected && supported;
-                addRow(context, rows, labelFor(pack), subtitle,
-                        canUse ? str("morphe_music_lyrics_model_select")
-                               : str("morphe_settings_delete"),
-                        !busy,
-                        v -> {
-                            if (canUse) {
-                                TranscribeModelManager.selectAsrPack(pack);
-                                refresh(context);
-                            } else {
-                                Utils.runOnBackgroundThread(() -> {
-                                    TranscribeModelManager.deletePack(context, pack);
-                                    refresh(context);
-                                });
-                            }
-                        });
-            } else {
-                String subtitle = selectable && !runtimeInstalled
-                        ? str("morphe_music_lyrics_model_runtime_required")
-                        : !supported
-                          ? str("morphe_music_lyrics_model_unsupported")
-                          : sizeText;
-                boolean canDownload = supported && runtimeInstalled;
-                addRow(context, rows, labelFor(pack), subtitle,
-                        str("morphe_settings_assistant_model_download_confirm"),
-                        canDownload && !busy,
-                        v -> {
-                            if (!canDownload) {
-                                return;
-                            }
-                            TranscribeModelManager.startDownload(context, pack, false,
-                                    new TranscribeModelManager.DownloadListener() {
-                                        @Override
-                                        public void onProgress(int percent) {
-                                            refresh(context);
-                                        }
-
-                                        @Override
-                                        public void onVerifying() {
-                                            refresh(context);
-                                        }
-
-                                        @Override
-                                        public void onExtracting() {
-                                            refresh(context);
-                                        }
-
-                                        @Override
-                                        public void onCompleted() {
-                                            refresh(context);
-                                        }
-
-                                        @Override
-                                        public void onFailed(@Nullable String message) {
-                                            showFailure(context, message);
-                                        }
-
-                                        @Override
-                                        public void onPaused() {
-                                            Utils.showToastShort(
-                                                    str("morphe_music_lyrics_model_paused"));
-                                            refresh(context);
-                                        }
-                                    });
-                            refresh(context);
-                        });
-            }
+        if (active) {
+            addRow(context, rows, labelFor(pack), packStatus(),
+                    str("morphe_settings_assistant_model_cancel"), true,
+                    v -> {
+                        TranscribeModelManager.cancelDownload();
+                        refresh(context);
+                    });
+        } else if (installed) {
+            addRow(context, rows, labelFor(pack),
+                    str("morphe_music_lyrics_model_state_installed"),
+                    str("morphe_settings_delete"), !busy,
+                    v -> Utils.runOnBackgroundThread(() -> {
+                        TranscribeModelManager.deletePack(context, pack);
+                        refresh(context);
+                    }));
+        } else {
+            String subtitle = !runtimeInstalled
+                    ? str("morphe_music_lyrics_model_runtime_required")
+                    : sizeText;
+            addRow(context, rows, labelFor(pack), subtitle,
+                    str("morphe_settings_assistant_model_download_confirm"),
+                    runtimeInstalled && !busy,
+                    v -> startPackDownload(context, pack, null));
         }
+    }
+
+    private static void addAsrSection(Context context, LinearLayout rows, boolean busy,
+                                      boolean runtimeInstalled) {
+        TranscribeModelPack selectedAsr = TranscribeModelManager.getSelectedAsrPack();
+        ChoiceGroup<TranscribeModelPack> group = ChoiceGroup.list(context,
+                pack -> onAsrPicked(context, pack));
+        group.setOptions(TranscribeModelPack.getAsrPacks(),
+                pack -> labelFor(pack) + (pack.isBeta() ? " · Beta" : ""));
+        group.setChecked(selectedAsr);
+        for (TranscribeModelPack pack : TranscribeModelPack.getAsrPacks()) {
+            group.setSummary(pack, asrSummary(context, pack, runtimeInstalled));
+        }
+        rows.addView(group.getView());
+        addAsrActionRows(context, rows, selectedAsr, busy, runtimeInstalled);
+    }
+
+    /**
+     * The selected pack's own action (download/delete), a cancel row for whichever pack is
+     * actually downloading, and a delete row for every other installed pack so the choice
+     * list never strands a several-hundred-MB download the user wants gone.
+     */
+    private static void addAsrActionRows(Context context, LinearLayout rows,
+                                         TranscribeModelPack selectedAsr, boolean busy,
+                                         boolean runtimeInstalled) {
+        TranscribeModelPack downloading = TranscribeModelManager.getDownloadingPack();
+        if (downloading != null) {
+            addRow(context, rows, labelFor(downloading), packStatus(),
+                    str("morphe_settings_assistant_model_cancel"), true,
+                    v -> {
+                        TranscribeModelManager.cancelDownload();
+                        refresh(context);
+                    });
+        } else {
+            addAsrActionRow(context, rows, selectedAsr, busy, runtimeInstalled);
+        }
+        for (TranscribeModelPack pack : TranscribeModelPack.getAsrPacks()) {
+            if (pack.equals(selectedAsr) || pack == downloading
+                    || !TranscribeModelManager.isPackInstalled(context, pack)) {
+                continue;
+            }
+            boolean supported = TranscribeModelManager.isAsrPackSupported(context, pack);
+            addRow(context, rows, labelFor(pack),
+                    supported ? str("morphe_music_lyrics_model_state_installed")
+                            : str("morphe_music_lyrics_model_unsupported"),
+                    str("morphe_settings_delete"), !busy,
+                    v -> Utils.runOnBackgroundThread(() -> {
+                        TranscribeModelManager.deletePack(context, pack);
+                        refresh(context);
+                    }));
+        }
+    }
+
+    private static String asrSummary(Context context, TranscribeModelPack pack,
+                                     boolean runtimeInstalled) {
+        if (TranscribeModelManager.getDownloadingPack() == pack) {
+            return packStatus();
+        }
+        boolean installed = TranscribeModelManager.isPackInstalled(context, pack);
+        boolean supported = TranscribeModelManager.isAsrPackSupported(context, pack);
+        if (installed) {
+            if (pack.equals(TranscribeModelManager.getSelectedAsrPack())) {
+                return str("morphe_music_lyrics_model_selected");
+            }
+            return supported
+                    ? str("morphe_music_lyrics_model_state_installed")
+                    : str("morphe_music_lyrics_model_unsupported");
+        }
+        if (!runtimeInstalled) {
+            return str("morphe_music_lyrics_model_runtime_required");
+        }
+        if (!supported) {
+            return str("morphe_music_lyrics_model_unsupported");
+        }
+        return SharedOnnxRuntime.formatSize(context, pack.getTotalDownloadSizeBytes());
+    }
+
+    private static void addAsrActionRow(Context context, LinearLayout rows,
+                                        TranscribeModelPack pack, boolean busy,
+                                        boolean runtimeInstalled) {
+        final boolean installed = TranscribeModelManager.isPackInstalled(context, pack);
+        final boolean supported = TranscribeModelManager.isAsrPackSupported(context, pack);
+        final String sizeText = SharedOnnxRuntime.formatSize(context,
+                pack.getTotalDownloadSizeBytes());
+        final boolean active = TranscribeModelManager.getDownloadingPack() == pack;
+
+        if (active) {
+            addRow(context, rows, labelFor(pack), packStatus(),
+                    str("morphe_settings_assistant_model_cancel"), true,
+                    v -> {
+                        TranscribeModelManager.cancelDownload();
+                        refresh(context);
+                    });
+        } else if (installed) {
+            addRow(context, rows, labelFor(pack),
+                    supported ? str("morphe_music_lyrics_model_selected")
+                            : str("morphe_music_lyrics_model_unsupported"),
+                    str("morphe_settings_delete"), !busy,
+                    v -> Utils.runOnBackgroundThread(() -> {
+                        TranscribeModelManager.deletePack(context, pack);
+                        refresh(context);
+                    }));
+        } else {
+            String subtitle = !runtimeInstalled
+                    ? str("morphe_music_lyrics_model_runtime_required")
+                    : !supported
+                      ? str("morphe_music_lyrics_model_unsupported")
+                      : sizeText;
+            addRow(context, rows, labelFor(pack), subtitle,
+                    str("morphe_settings_assistant_model_download_confirm"),
+                    runtimeInstalled && supported && !busy,
+                    v -> startPackDownload(context, pack,
+                            () -> TranscribeModelManager.selectAsrPack(pack)));
+        }
+    }
+
+    private static void onAsrPicked(Context context, TranscribeModelPack pack) {
+        if (TranscribeModelManager.isDownloading() || SharedOnnxRuntime.isDownloading()) {
+            refresh(context);
+            return;
+        }
+        if (!TranscribeModelManager.isAsrPackSupported(context, pack)) {
+            Utils.showToastShort(str(SharedOnnxRuntime.isRuntimeInstalled(context)
+                    ? "morphe_music_lyrics_model_unsupported"
+                    : "morphe_music_lyrics_model_runtime_required"));
+            refresh(context);
+            return;
+        }
+        if (TranscribeModelManager.isPackInstalled(context, pack)) {
+            TranscribeModelManager.selectAsrPack(pack);
+            refresh(context);
+        } else {
+            startPackDownload(context, pack,
+                    () -> TranscribeModelManager.selectAsrPack(pack));
+        }
+    }
+
+    private static void startPackDownload(Context context, TranscribeModelPack pack,
+                                          @Nullable Runnable onCompletedExtra) {
+        TranscribeModelManager.startDownload(context, pack, false,
+                new TranscribeModelManager.DownloadListener() {
+                    @Override
+                    public void onProgress(int percent) {
+                        refresh(context);
+                    }
+
+                    @Override
+                    public void onVerifying() {
+                        refresh(context);
+                    }
+
+                    @Override
+                    public void onExtracting() {
+                        refresh(context);
+                    }
+
+                    @Override
+                    public void onCompleted() {
+                        refresh(context);
+                        if (onCompletedExtra != null) {
+                            onCompletedExtra.run();
+                        }
+                    }
+
+                    @Override
+                    public void onFailed(@Nullable String message) {
+                        showFailure(context, message);
+                    }
+
+                    @Override
+                    public void onPaused() {
+                        Utils.showToastShort(str("morphe_music_lyrics_model_paused"));
+                        refresh(context);
+                    }
+                });
+        refresh(context);
     }
 
     private static Switch createSwitchRow(Context context, String label, boolean checked,
@@ -317,7 +469,8 @@ public final class LocalTranscribeModelsPreference extends Preference {
             return str("morphe_music_lyrics_model_qwen3");
         }
         if (pack.getKind() == TranscribeModelPack.Kind.ALIGNMENT) {
-            return str("morphe_music_lyrics_model_align_" + pack.getLanguageCode());
+            // The section already says these align words; the row only names the language.
+            return TranscriptionLanguage.fromCode(pack.getLanguageCode()).getDisplayName();
         }
         if (pack == TranscribeModelPack.WHISPER_LARGE_V3_TURBO) {
             return str("morphe_music_lyrics_model_whisper_turbo");

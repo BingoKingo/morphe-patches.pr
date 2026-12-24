@@ -190,10 +190,13 @@ public final class ChoiceGroup<T> {
 
         TextView summary = CustomDialog.createSecondaryText(context, "", 14);
         summary.setId(ID_SUMMARY);
-        summary.setSingleLine(true);
+        // Share the row width with the label (which carries weight 1) instead of taking
+        // whatever it needs: long summaries wrap to two lines rather than overflowing.
+        summary.setMaxLines(2);
+        summary.setEllipsize(TextUtils.TruncateAt.END);
         summary.setVisibility(View.GONE);
         LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.45f);
         summaryParams.setMarginStart(Dim.dp8);
         row.addView(summary, summaryParams);
 

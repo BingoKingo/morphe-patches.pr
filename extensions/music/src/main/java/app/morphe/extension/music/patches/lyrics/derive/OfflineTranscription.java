@@ -153,11 +153,11 @@ public final class OfflineTranscription {
         final String id = videoId;
         final Uri uri = localUri;
         final boolean local = LocalMedia.isLocalUri(uri);
-        final boolean wordLevel = Settings.LYRICS_LOCAL_WORD_LEVEL_ENABLED.get();
-        final boolean diarize = Settings.LYRICS_DIARIZATION_ENABLED.get();
+        // Word alignment and diarization are pack-driven, not toggles: always attempted,
+        // and each degrades gracefully when its packs are not downloaded.
         final String language = languageCode;
         final String generatedKey = variantKey(generatedKey(local ? null : id, local ? uri : null),
-                wordLevel, language);
+                true, language);
         final BooleanSupplier isCancelled = () -> cancelRequested
                 || Thread.currentThread().isInterrupted()
                 || ACTIVE_RUN.get() != runId;
@@ -182,7 +182,7 @@ public final class OfflineTranscription {
                                 Utils.runOnMainThread(() -> onStage.accept(stage));
                             }
                         },
-                        wordLevel, language, diarize);
+                        true, language, true);
                 if (isCancelled.getAsBoolean()) {
                     completeRun(runId, callback, null, null, true);
                     return;
@@ -289,7 +289,7 @@ public final class OfflineTranscription {
                                 Utils.runOnMainThread(() -> onStage.accept(stage));
                             }
                         },
-                        Settings.LYRICS_DIARIZATION_ENABLED.get());
+                        true);
                 if (isCancelled.getAsBoolean()) {
                     completeRun(runId, callback, null, null, true);
                     return;
@@ -371,11 +371,10 @@ public final class OfflineTranscription {
             return null;
         }
         String baseKey = generatedKey(LocalMedia.isLocalUri(localUri) ? null : videoId, localUri);
-        // A run's language is chosen per attempt and not persisted, so reuse keys off the
-        // persisted word-level setting with the auto variant first, then any variant of
-        // this track, then files written before variants existed.
-        String preferredKey = variantKey(baseKey,
-                Settings.LYRICS_LOCAL_WORD_LEVEL_ENABLED.get(), null);
+        // A run's language is chosen per attempt and not persisted, so reuse prefers the
+        // word-level auto variant first, then any variant of this track, then files
+        // written before variants existed.
+        String preferredKey = variantKey(baseKey, true, null);
         String preferredModel = TranscribeModelManager.getSelectedAsrPack().getId();
         File preferred = new File(new File(root, preferredModel), preferredKey + ".lrc");
         if (preferred.isFile()) {
