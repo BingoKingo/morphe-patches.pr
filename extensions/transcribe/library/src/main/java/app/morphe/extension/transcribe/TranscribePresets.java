@@ -10,20 +10,20 @@ package app.morphe.extension.transcribe;
 import java.util.Arrays;
 import java.util.List;
 
-/** Presets fix the pipeline; the ASR pack is chosen independently. */
+/** Presets fix the pipeline; the ASR and separation packs are chosen independently. */
 public final class TranscribePresets {
 
-    /** Manual offline fallback: decode → Spleeter → Silero VAD → selected ASR → line-level LRC. */
+    /** Manual offline fallback: decode → selected separator → Silero VAD → selected ASR → line-level LRC. */
     public static final String LYRICS_OFFLINE = "lyrics-offline";
 
     private TranscribePresets() {
     }
 
-    /** @return The packs needed by the offline lyrics preset for the currently selected ASR. */
+    /** @return The packs needed by the offline lyrics preset for the currently selected ASR and separator. */
     public static List<TranscribeModelPack> getRequiredPacks() {
         return Arrays.asList(
                 TranscribeModelPack.SILERO_VAD,
-                TranscribeModelPack.SPLEETER_2STEMS_FP16,
+                TranscribeModelManager.getSelectedSeparationPack(),
                 TranscribeModelManager.getSelectedAsrPack());
     }
 

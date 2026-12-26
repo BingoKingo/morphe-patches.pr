@@ -62,6 +62,13 @@ public final class TranscribeModelManager {
             false,
             ImportExport.EXCLUDE);
 
+    /** The vocal separator used before ASR. Only one separation model runs at a time. */
+    private static final StringSetting SELECTED_SEPARATOR = new StringSetting(
+            "morphe_transcribe_separator_model",
+            TranscribeModelPack.SPLEETER_2STEMS_FP16.getId(),
+            false,
+            ImportExport.EXCLUDE);
+
     private static final ExecutorService DOWNLOAD_EXECUTOR =
             DaemonThreads.newSingleThreadExecutor("transcribe-model-download");
 
@@ -156,6 +163,25 @@ public final class TranscribeModelManager {
         return true;
     }
 
+    /** @return The selected separation pack, falling back to the default if the saved id is unknown. */
+    public static TranscribeModelPack getSelectedSeparationPack() {
+        TranscribeModelPack pack = TranscribeModelPack.findSeparationPack(SELECTED_SEPARATOR.get());
+        return pack != null ? pack : TranscribeModelPack.SPLEETER_2STEMS_FP16;
+    }
+
+    public static void selectSeparationPack(TranscribeModelPack pack) {
+        if (pack.getKind() != TranscribeModelPack.Kind.SEPARATION) {
+            throw new IllegalArgumentException("Not a separation pack: " + pack.getId());
+        }
+        SELECTED_SEPARATOR.save(pack.getId());
+    }
+
+    /** @return If the installed native runtime can run the given separation pack. */
+    public static boolean isSeparationPackSupported(Context context, TranscribeModelPack pack) {
+        return pack.getKind() == TranscribeModelPack.Kind.SEPARATION
+                && SharedOnnxRuntime.isRuntimeInstalled(context);
+    }
+
     /**
      * @return The forced-aligner pack in the catalog for a reported language (code, English
      *         name, or alias), or null when no aligner exists for it. Unlike
@@ -204,7 +230,9 @@ public final class TranscribeModelManager {
         for (TranscribeModelPack pack : TranscribePresets.getRequiredPacks()) {
             if (!isPackInstalled(context, pack)
                     || (pack.getKind() == TranscribeModelPack.Kind.ASR
-                        && !isAsrPackSupported(context, pack))) {
+                        && !isAsrPackSupported(context, pack))
+                    || (pack.getKind() == TranscribeModelPack.Kind.SEPARATION
+                        && !isSeparationPackSupported(context, pack))) {
                 missing.add(pack);
             }
         }

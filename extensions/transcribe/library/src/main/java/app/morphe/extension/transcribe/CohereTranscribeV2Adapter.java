@@ -21,7 +21,7 @@ import androidx.annotation.Nullable;
 import java.io.File;
 import java.io.IOException;
 
-/** Beta Cohere v2 adapter; fails clearly until the runtime supports v2 options. */
+/** Cohere Transcribe 2 adapter; requires the pinned runtime with v2 options (see SharedOnnxRuntime). */
 final class CohereTranscribeV2Adapter implements AsrAdapter {
 
     private final OfflineRecognizer recognizer;

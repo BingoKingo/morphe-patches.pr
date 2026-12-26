@@ -22,7 +22,7 @@ public class TranscribeModelPackTest {
 
     @Test
     public void everyPackHasPinnedMetadata() {
-        assertEquals(20, TranscribeModelPack.ALL.size());
+        assertEquals(22, TranscribeModelPack.ALL.size());
         Set<String> ids = new HashSet<>();
         for (TranscribeModelPack pack : TranscribeModelPack.ALL) {
             assertTrue("Duplicate id: " + pack.getId(), ids.add(pack.getId()));
@@ -57,7 +57,7 @@ public class TranscribeModelPackTest {
                 TranscribeModelPack.PYANNOTE_SEGMENTATION_3_0.getKind());
         assertEquals(TranscribeModelPack.Kind.SPEAKER_EMBEDDING,
                 TranscribeModelPack.SPEAKER_EMBEDDING_3DSPEAKER.getKind());
-        assertTrue(TranscribeModelPack.COHERE_TRANSCRIBE_2_NANO_INT8.isBeta());
+        assertFalse(TranscribeModelPack.COHERE_TRANSCRIBE_2_NANO_INT8.isBeta());
         assertFalse(TranscribeModelPack.QWEN3_ASR_0_6B_INT8.isBeta());
 
         for (TranscribeModelPack pack : TranscribeModelPack.getAsrPacks()) {
@@ -67,6 +67,40 @@ public class TranscribeModelPackTest {
         assertNull(TranscribeModelPack.findAsrPack("unknown"));
         assertNull(TranscribeModelPack.find("unknown"));
         assertNotNull(TranscribeModelPack.find(TranscribeModelPack.SILERO_VAD.getId()));
+    }
+
+    @Test
+    public void separationPacksAreSelectableWithDeclaredStemPolarity() {
+        assertEquals(3, TranscribeModelPack.getSeparationPacks().size());
+        assertEquals(TranscribeModelPack.SPLEETER_2STEMS_FP16,
+                TranscribeModelPack.getSeparationPacks().get(0));
+        assertEquals(TranscribeModelPack.UVR_MDX_NET_INST_HQ_4,
+                TranscribeModelPack.getSeparationPacks().get(1));
+        assertEquals(TranscribeModelPack.KIM_INST_UVR,
+                TranscribeModelPack.getSeparationPacks().get(2));
+
+        // Spleeter's vocals model is stem 0; instrumental-primary UVR models predict the
+        // accompaniment, so vocals are sherpa's residual stem 1.
+        assertEquals(TranscribeModelPack.SeparationEngine.SPLEETER,
+                TranscribeModelPack.SPLEETER_2STEMS_FP16.getSeparationEngine());
+        assertEquals(0, TranscribeModelPack.SPLEETER_2STEMS_FP16.getVocalsStemIndex());
+        assertFalse(TranscribeModelPack.SPLEETER_2STEMS_FP16.needsUvrMetadata());
+        for (TranscribeModelPack pack : TranscribeModelPack.getSeparationPacks()) {
+            assertEquals(TranscribeModelPack.Kind.SEPARATION, pack.getKind());
+            assertEquals(pack, TranscribeModelPack.findSeparationPack(pack.getId()));
+            assertEquals(pack, TranscribeModelPack.find(pack.getId()));
+        }
+        assertEquals(TranscribeModelPack.SeparationEngine.UVR,
+                TranscribeModelPack.UVR_MDX_NET_INST_HQ_4.getSeparationEngine());
+        assertEquals(1, TranscribeModelPack.UVR_MDX_NET_INST_HQ_4.getVocalsStemIndex());
+        assertFalse(TranscribeModelPack.UVR_MDX_NET_INST_HQ_4.needsUvrMetadata());
+        assertEquals(1, TranscribeModelPack.KIM_INST_UVR.getVocalsStemIndex());
+        assertTrue(TranscribeModelPack.KIM_INST_UVR.needsUvrMetadata());
+        assertNullSeparationPack();
+    }
+
+    private static void assertNullSeparationPack() {
+        assertEquals(null, TranscribeModelPack.findSeparationPack("unknown"));
     }
 
     @Test

@@ -78,6 +78,7 @@ class LicensesDialog extends AboutWebViewDialog {
             new License("Protocol Buffers", LicenseContent.PROTOCOL_BUFFERS),
             new License("QuackJS", LicenseContent.GPL_3),
             new License("sherpa-onnx", LicenseContent.APACHE_2),
+            new License("UVR vocal separation models", LicenseContent.UVR_MODELS_NOTICE),
             new License("rime-cantonese", LicenseContent.RIME_CANTONESE),
             new License("SudachiDict", List.of(LicenseContent.SUDACHI_NOTICE, LicenseContent.APACHE_2)),
             new License("Tabler Icons", LicenseContent.TABLER_ICONS),
@@ -1303,6 +1304,19 @@ class LicensesDialog extends AboutWebViewDialog {
                 The Whisper large-v3-turbo model the lyrics patch downloads for
                 on-device transcription is the sherpa-onnx int8 conversion of
                 OpenAI's distil-whisper / large-v3-turbo checkpoint.
+                """);
+
+        static final LicenseContent UVR_MODELS_NOTICE = mitWithNotes("""
+                Ultimate Vocal Remover models
+                https://github.com/Anjok07/ultimatevocalremovergui
+
+                Copyright (c) Anjok07, aufr33 and Kimberley Jensen
+                """, """
+                The vocal separation models the lyrics patch downloads:
+                UVR-MDX-NET Inst HQ 4 by the UVR core developers, in the sherpa-onnx
+                conversion, and Kim Inst by Kimberley Jensen, distributed by the UVR
+                model repository. For Kim Inst, which ships without the metadata
+                sherpa-onnx requires, the patch injects it on-device at first use.
                 """);
 
         static final LicenseContent PYANNOTE_NOTICE = mitWithNotes("""

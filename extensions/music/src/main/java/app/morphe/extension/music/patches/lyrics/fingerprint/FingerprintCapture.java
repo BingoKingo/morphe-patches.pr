@@ -27,7 +27,7 @@ import app.morphe.extension.music.shared.VideoInformation;
 import app.morphe.extension.shared.FingerprintCaptureState;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
-import app.morphe.extension.transcribe.SpleeterSeparator;
+import app.morphe.extension.transcribe.VocalSeparator;
 
 /**
  * Coordinates the two-pass "snapshot" fingerprint capture.
@@ -482,18 +482,18 @@ public final class FingerprintCapture {
         }
     }
 
-    /** Returns null when the Spleeter model is absent or its stems have too little signal. */
+    /** Returns null when the selected separation model is absent or its stems have too little signal. */
     private static Result alignVocals(float[] baseMono16k, float[] alignMono16k) {
         if (baseMono16k == null || alignMono16k == null
                 || baseMono16k.length == 0 || alignMono16k.length == 0) {
             return null;
         }
         final android.content.Context context = Utils.getContext();
-        if (context == null || !SpleeterSeparator.isAvailable(context)) {
-            Logger.printDebug(() -> "Fingerprint align: Spleeter not installed, using mix");
+        if (context == null || !VocalSeparator.isAvailable(context)) {
+            Logger.printDebug(() -> "Fingerprint align: separation model not installed, using mix");
             return null;
         }
-        try (SpleeterSeparator separator = SpleeterSeparator.create(context, 2)) {
+        try (VocalSeparator separator = VocalSeparator.create(context, 2)) {
             final List<Frame> baseVocals = AudioFingerprinter.framesFromMono16k(
                     separator.separateVocals(baseMono16k));
             final List<Frame> alignVocals = AudioFingerprinter.framesFromMono16k(

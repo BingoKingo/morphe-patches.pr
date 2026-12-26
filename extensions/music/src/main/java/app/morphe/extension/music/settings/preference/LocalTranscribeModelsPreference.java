@@ -125,11 +125,13 @@ public final class LocalTranscribeModelsPreference extends Preference {
         addSectionTitle(context, rows, "morphe_music_lyrics_models_section_required");
         addRuntimeRow(context, rows, busy, runtimeInstalled);
         for (TranscribeModelPack pack : TranscribeModelPack.ALL) {
-            if (pack.getKind() == TranscribeModelPack.Kind.VAD
-                    || pack.getKind() == TranscribeModelPack.Kind.SEPARATION) {
+            if (pack.getKind() == TranscribeModelPack.Kind.VAD) {
                 addPackRow(context, rows, pack, busy, runtimeInstalled);
             }
         }
+
+        addSectionTitle(context, rows, "morphe_music_lyrics_models_section_separation");
+        addSeparationSection(context, rows, busy, runtimeInstalled);
 
         addSectionTitle(context, rows, "morphe_music_lyrics_models_section_asr");
         addAsrSection(context, rows, busy, runtimeInstalled);
@@ -386,6 +388,140 @@ public final class LocalTranscribeModelsPreference extends Preference {
         }
     }
 
+    private static void addSeparationSection(Context context, LinearLayout rows, boolean busy,
+                                             boolean runtimeInstalled) {
+        TranscribeModelPack selected = TranscribeModelManager.getSelectedSeparationPack();
+        ChoiceGroup<TranscribeModelPack> group = ChoiceGroup.list(context,
+                pack -> onSeparationPicked(context, pack));
+        group.setOptions(TranscribeModelPack.getSeparationPacks(),
+                pack -> labelFor(pack) + (pack.isBeta() ? " · Beta" : ""));
+        group.setChecked(selected);
+        for (TranscribeModelPack pack : TranscribeModelPack.getSeparationPacks()) {
+            group.setSummary(pack, separationSummary(context, pack, runtimeInstalled));
+        }
+        rows.addView(group.getView());
+        addSeparationActionRows(context, rows, selected, busy, runtimeInstalled);
+    }
+
+    /**
+     * The selected separation pack's own action (download/delete), a cancel row while it
+     * downloads, and a delete row for every other installed separation pack.
+     */
+    private static void addSeparationActionRows(Context context, LinearLayout rows,
+                                                TranscribeModelPack selected, boolean busy,
+                                                boolean runtimeInstalled) {
+        TranscribeModelPack downloading = TranscribeModelManager.getDownloadingPack();
+        if (downloading != null && downloading.getKind() == TranscribeModelPack.Kind.SEPARATION) {
+            addRow(context, rows, labelFor(downloading), packStatus(),
+                    str("morphe_settings_assistant_model_cancel"), true,
+                    v -> {
+                        TranscribeModelManager.cancelDownload();
+                        refresh(context);
+                    });
+        } else {
+            addSeparationActionRow(context, rows, selected, busy, runtimeInstalled);
+        }
+        for (TranscribeModelPack pack : TranscribeModelPack.getSeparationPacks()) {
+            if (pack.equals(selected) || pack == downloading
+                    || !TranscribeModelManager.isPackInstalled(context, pack)) {
+                continue;
+            }
+            boolean supported = TranscribeModelManager.isSeparationPackSupported(context, pack);
+            addRow(context, rows, labelFor(pack),
+                    supported ? str("morphe_music_lyrics_model_state_installed")
+                            : str("morphe_music_lyrics_model_unsupported"),
+                    str("morphe_settings_delete"), !busy,
+                    v -> Utils.runOnBackgroundThread(() -> {
+                        TranscribeModelManager.deletePack(context, pack);
+                        refresh(context);
+                    }));
+        }
+    }
+
+    private static String separationSummary(Context context, TranscribeModelPack pack,
+                                            boolean runtimeInstalled) {
+        if (TranscribeModelManager.getDownloadingPack() == pack) {
+            return packStatus();
+        }
+        boolean installed = TranscribeModelManager.isPackInstalled(context, pack);
+        boolean supported = TranscribeModelManager.isSeparationPackSupported(context, pack);
+        if (installed) {
+            if (pack.equals(TranscribeModelManager.getSelectedSeparationPack())) {
+                return str("morphe_music_lyrics_model_selected");
+            }
+            return supported
+                    ? str("morphe_music_lyrics_model_state_installed")
+                    : str("morphe_music_lyrics_model_unsupported");
+        }
+        if (!runtimeInstalled) {
+            return str("morphe_music_lyrics_model_runtime_required");
+        }
+        if (!supported) {
+            return str("morphe_music_lyrics_model_unsupported");
+        }
+        return SharedOnnxRuntime.formatSize(context, pack.getTotalDownloadSizeBytes());
+    }
+
+    private static void addSeparationActionRow(Context context, LinearLayout rows,
+                                               TranscribeModelPack pack, boolean busy,
+                                               boolean runtimeInstalled) {
+        final boolean installed = TranscribeModelManager.isPackInstalled(context, pack);
+        final boolean supported = TranscribeModelManager.isSeparationPackSupported(context, pack);
+        final String sizeText = SharedOnnxRuntime.formatSize(context,
+                pack.getTotalDownloadSizeBytes());
+        final boolean active = TranscribeModelManager.getDownloadingPack() == pack;
+
+        if (active) {
+            addRow(context, rows, labelFor(pack), packStatus(),
+                    str("morphe_settings_assistant_model_cancel"), true,
+                    v -> {
+                        TranscribeModelManager.cancelDownload();
+                        refresh(context);
+                    });
+        } else if (installed) {
+            addRow(context, rows, labelFor(pack),
+                    supported ? str("morphe_music_lyrics_model_selected")
+                            : str("morphe_music_lyrics_model_unsupported"),
+                    str("morphe_settings_delete"), !busy,
+                    v -> Utils.runOnBackgroundThread(() -> {
+                        TranscribeModelManager.deletePack(context, pack);
+                        refresh(context);
+                    }));
+        } else {
+            String subtitle = !runtimeInstalled
+                    ? str("morphe_music_lyrics_model_runtime_required")
+                    : !supported
+                      ? str("morphe_music_lyrics_model_unsupported")
+                      : sizeText;
+            addRow(context, rows, labelFor(pack), subtitle,
+                    str("morphe_settings_assistant_model_download_confirm"),
+                    runtimeInstalled && supported && !busy,
+                    v -> startPackDownload(context, pack,
+                            () -> TranscribeModelManager.selectSeparationPack(pack)));
+        }
+    }
+
+    private static void onSeparationPicked(Context context, TranscribeModelPack pack) {
+        if (TranscribeModelManager.isDownloading() || SharedOnnxRuntime.isDownloading()) {
+            refresh(context);
+            return;
+        }
+        if (!TranscribeModelManager.isSeparationPackSupported(context, pack)) {
+            Utils.showToastShort(str(SharedOnnxRuntime.isRuntimeInstalled(context)
+                    ? "morphe_music_lyrics_model_unsupported"
+                    : "morphe_music_lyrics_model_runtime_required"));
+            refresh(context);
+            return;
+        }
+        if (TranscribeModelManager.isPackInstalled(context, pack)) {
+            TranscribeModelManager.selectSeparationPack(pack);
+            refresh(context);
+        } else {
+            startPackDownload(context, pack,
+                    () -> TranscribeModelManager.selectSeparationPack(pack));
+        }
+    }
+
     private static void startPackDownload(Context context, TranscribeModelPack pack,
                                           @Nullable Runnable onCompletedExtra) {
         TranscribeModelManager.startDownload(context, pack, false,
@@ -464,6 +600,12 @@ public final class LocalTranscribeModelsPreference extends Preference {
         }
         if (pack == TranscribeModelPack.SPLEETER_2STEMS_FP16) {
             return str("morphe_music_lyrics_model_separation");
+        }
+        if (pack == TranscribeModelPack.UVR_MDX_NET_INST_HQ_4) {
+            return str("morphe_music_lyrics_model_uvr_inst_hq_4");
+        }
+        if (pack == TranscribeModelPack.KIM_INST_UVR) {
+            return str("morphe_music_lyrics_model_kim_inst");
         }
         if (pack == TranscribeModelPack.QWEN3_ASR_0_6B_INT8) {
             return str("morphe_music_lyrics_model_qwen3");

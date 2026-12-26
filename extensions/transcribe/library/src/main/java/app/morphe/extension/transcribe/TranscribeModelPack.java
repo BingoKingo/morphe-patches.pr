@@ -25,6 +25,14 @@ public final class TranscribeModelPack {
         SPEAKER_EMBEDDING
     }
 
+    /** How a separation pack is driven through the sherpa-onnx C API. */
+    public enum SeparationEngine {
+        /** Two ONNX models (vocals + accompaniment) in one archive. */
+        SPLEETER,
+        /** One MDX-Net ONNX model; sherpa derives the other stem from the mix. */
+        UVR
+    }
+
     private static final String ASR_MODELS =
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/";
     private static final String SEPARATION_MODELS =
@@ -55,7 +63,10 @@ public final class TranscribeModelPack {
             Collections.singletonList("silero_vad.onnx"),
             false);
 
-    /** Spleeter 2-stem fp16, MIT, vocals + accompaniment. */
+    /**
+     * Spleeter 2-stem fp16, MIT, vocals + accompaniment. The default separator: sherpa returns
+     * vocals as stem 0 for its dedicated vocals model.
+     */
     public static final TranscribeModelPack SPLEETER_2STEMS_FP16 = new TranscribeModelPack(
             "spleeter-2stems-fp16",
             Kind.SEPARATION,
@@ -65,7 +76,44 @@ public final class TranscribeModelPack {
             40_000_000L,
             "sherpa-onnx-spleeter-2stems-fp16/",
             Arrays.asList("vocals.fp16.onnx", "accompaniment.fp16.onnx"),
-            false);
+            SeparationEngine.SPLEETER, 0, false);
+
+    /**
+     * UVR-MDX-NET Inst HQ 4 (UVR core developers Anjok07/aufr33, MIT), as converted for sherpa-onnx
+     * (metadata added upstream). It predicts the instrumental stem, so sherpa's stem 0 is the
+     * accompaniment and the vocals are its residual stem 1. Much slower than Spleeter on CPU.
+     */
+    public static final TranscribeModelPack UVR_MDX_NET_INST_HQ_4 = new TranscribeModelPack(
+            "uvr-mdx-net-inst-hq-4",
+            Kind.SEPARATION,
+            SEPARATION_MODELS + "UVR-MDX-NET-Inst_HQ_4.onnx",
+            59_074_650L,
+            "af6de857b80f3ea7c4fd7b0380e7138f5ecf91da3e5f140c463b5aa6d927636f",
+            60_000_000L,
+            "",
+            Collections.singletonList("UVR-MDX-NET-Inst_HQ_4.onnx"),
+            SeparationEngine.UVR, 1, false);
+
+    /**
+     * Kim Inst (Kimberley Jensen, distributed by the UVR model repo): an MDX-Net model that
+     * predicts the instrumental stem, so vocals are sherpa's residual stem 1. Unlike the sherpa
+     * release files above, the upstream file carries no sherpa metadata, so
+     * {@link VocalSeparator} injects it on first use (see {@link UvrModelMetadata}).
+     *
+     * <p>The SP-UVR / VR-Arch weights from the same repo are deliberately not offered: they ship
+     * as PyTorch .pth checkpoints with no ONNX export, which neither sherpa-onnx nor this app can
+     * load. Revisit if sherpa-onnx gains VR-Arch support.
+     */
+    public static final TranscribeModelPack KIM_INST_UVR = new TranscribeModelPack(
+            "kim-inst-uvr",
+            Kind.SEPARATION,
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Inst.onnx",
+            66_759_214L,
+            "86b1940e7122fbdd2beadc65507cbff6c352d79012a8a7e60d56db98532af5f7",
+            67_000_000L,
+            "",
+            Collections.singletonList("Kim_Inst.onnx"),
+            SeparationEngine.UVR, 1, true);
 
     /** Default ASR: multilingual, punctuation-capable, ~0.6B int8. */
     public static final TranscribeModelPack QWEN3_ASR_0_6B_INT8 = new TranscribeModelPack(
@@ -88,7 +136,7 @@ public final class TranscribeModelPack {
             null);
 
     /**
-     * Optional Beta ASR: Cohere Transcribe 2 Nano int8 (450M, 14 languages).
+     * Optional ASR: Cohere Transcribe 2 Nano int8 (450M, 14 languages).
      * Requires a sherpa-onnx runtime with v2 support (see SharedOnnxRuntime).
      */
     public static final TranscribeModelPack COHERE_TRANSCRIBE_2_NANO_INT8 = new TranscribeModelPack(
@@ -103,7 +151,7 @@ public final class TranscribeModelPack {
                     "cohere-encoder.int8.onnx",
                     "cohere-decoder.int8.onnx",
                     "tokens.txt"),
-            true,
+            false,
             COHERE_LANGUAGE_CODES,
             null);
 
@@ -377,6 +425,8 @@ public final class TranscribeModelPack {
     public static final List<TranscribeModelPack> ALL = Collections.unmodifiableList(Arrays.asList(
             SILERO_VAD,
             SPLEETER_2STEMS_FP16,
+            UVR_MDX_NET_INST_HQ_4,
+            KIM_INST_UVR,
             QWEN3_ASR_0_6B_INT8,
             COHERE_TRANSCRIBE_2_NANO_INT8,
             ENGLISH_MFA_V3_1_0,
@@ -400,6 +450,9 @@ public final class TranscribeModelPack {
             Arrays.asList(QWEN3_ASR_0_6B_INT8, COHERE_TRANSCRIBE_2_NANO_INT8,
                     WHISPER_LARGE_V3_TURBO));
 
+    private static final List<TranscribeModelPack> SEPARATION_PACKS = Collections.unmodifiableList(
+            Arrays.asList(SPLEETER_2STEMS_FP16, UVR_MDX_NET_INST_HQ_4, KIM_INST_UVR));
+
     private final String id;
     private final Kind kind;
     private final String url;
@@ -421,6 +474,15 @@ public final class TranscribeModelPack {
     private final String dictionaryUrl;
     private final long dictionarySizeBytes;
     private final String dictionarySha256;
+    /** Engine for separation packs; null for other kinds. */
+    private final SeparationEngine separationEngine;
+    /**
+     * Index of the vocals stem in the sherpa-onnx separation output. Instrumental-primary UVR
+     * models predict the accompaniment, so their vocals are the residual stem 1.
+     */
+    private final int vocalsStemIndex;
+    /** If a UVR pack's downloaded file lacks sherpa metadata and needs it injected (Kim Inst). */
+    private final boolean uvrNeedsMetadata;
 
     private TranscribeModelPack(String id, Kind kind, String url, long sizeBytes, String sha256,
                                 long installedSizeBytes, String archiveRoot,
@@ -431,10 +493,20 @@ public final class TranscribeModelPack {
 
     private TranscribeModelPack(String id, Kind kind, String url, long sizeBytes, String sha256,
                                 long installedSizeBytes, String archiveRoot,
+                                List<String> requiredFiles, SeparationEngine separationEngine,
+                                int vocalsStemIndex, boolean uvrNeedsMetadata) {
+        this(id, kind, url, sizeBytes, sha256, installedSizeBytes, archiveRoot,
+                requiredFiles, false, Collections.emptyList(), null,
+                null, 0L, null, separationEngine, vocalsStemIndex, uvrNeedsMetadata);
+    }
+
+    private TranscribeModelPack(String id, Kind kind, String url, long sizeBytes, String sha256,
+                                long installedSizeBytes, String archiveRoot,
                                 List<String> requiredFiles, boolean beta,
                                 List<String> languageCodes, String languageCode) {
         this(id, kind, url, sizeBytes, sha256, installedSizeBytes, archiveRoot,
-                requiredFiles, beta, languageCodes, languageCode, null, 0L, null);
+                requiredFiles, beta, languageCodes, languageCode, null, 0L, null,
+                null, 0, false);
     }
 
     private TranscribeModelPack(String id, Kind kind, String url, long sizeBytes, String sha256,
@@ -443,6 +515,19 @@ public final class TranscribeModelPack {
                                 List<String> languageCodes, String languageCode,
                                 String dictionaryUrl, long dictionarySizeBytes,
                                 String dictionarySha256) {
+        this(id, kind, url, sizeBytes, sha256, installedSizeBytes, archiveRoot,
+                requiredFiles, beta, languageCodes, languageCode,
+                dictionaryUrl, dictionarySizeBytes, dictionarySha256,
+                null, 0, false);
+    }
+
+    private TranscribeModelPack(String id, Kind kind, String url, long sizeBytes, String sha256,
+                                long installedSizeBytes, String archiveRoot,
+                                List<String> requiredFiles, boolean beta,
+                                List<String> languageCodes, String languageCode,
+                                String dictionaryUrl, long dictionarySizeBytes,
+                                String dictionarySha256, SeparationEngine separationEngine,
+                                int vocalsStemIndex, boolean uvrNeedsMetadata) {
         this.id = id;
         this.kind = kind;
         this.url = url;
@@ -457,6 +542,9 @@ public final class TranscribeModelPack {
         this.dictionaryUrl = dictionaryUrl;
         this.dictionarySizeBytes = dictionarySizeBytes;
         this.dictionarySha256 = dictionarySha256;
+        this.separationEngine = separationEngine;
+        this.vocalsStemIndex = vocalsStemIndex;
+        this.uvrNeedsMetadata = uvrNeedsMetadata;
     }
 
     public String getId() {
@@ -526,6 +614,22 @@ public final class TranscribeModelPack {
         return beta;
     }
 
+    /** @return How a separation pack is driven; null for non-separation packs. */
+    @androidx.annotation.Nullable
+    public SeparationEngine getSeparationEngine() {
+        return separationEngine;
+    }
+
+    /** @return Index of the vocals stem in the separation output; meaningful only for separation packs. */
+    public int getVocalsStemIndex() {
+        return vocalsStemIndex;
+    }
+
+    /** @return If a UVR pack's file needs sherpa metadata injected on-device before use. */
+    public boolean needsUvrMetadata() {
+        return uvrNeedsMetadata;
+    }
+
     /**
      * @return ISO language codes this ASR pack accepts as hints; empty for other kinds.
      *         The language picker is generated from this list, so a new pack only has to
@@ -554,6 +658,22 @@ public final class TranscribeModelPack {
     /** @return The ASR packs offered to the user, default first. */
     public static List<TranscribeModelPack> getAsrPacks() {
         return ASR_PACKS;
+    }
+
+    /** @return The separation packs offered to the user, default first. */
+    public static List<TranscribeModelPack> getSeparationPacks() {
+        return SEPARATION_PACKS;
+    }
+
+    /** @return The separation pack for an id, or null if unknown. */
+    @androidx.annotation.Nullable
+    public static TranscribeModelPack findSeparationPack(String id) {
+        for (TranscribeModelPack pack : SEPARATION_PACKS) {
+            if (pack.id.equals(id)) {
+                return pack;
+            }
+        }
+        return null;
     }
 
     /** @return Optional language-specific forced aligners for word-level timestamps. */

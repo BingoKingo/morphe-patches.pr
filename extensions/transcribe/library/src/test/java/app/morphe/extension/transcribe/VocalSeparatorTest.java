@@ -16,11 +16,19 @@ import com.sun.jna.Structure;
 
 import org.junit.Test;
 
-public class SpleeterSeparatorTest {
+public class VocalSeparatorTest {
 
     @Test
     public void jnaStructuresMatchCApiLayoutOn64Bit() {
-        assumeTrue(Native.POINTER_SIZE == 8);
+        boolean is64Bit;
+        try {
+            is64Bit = Native.POINTER_SIZE == 8;
+        } catch (UnsatisfiedLinkError ex) {
+            // The desktop JNA dispatch library cannot load on Android (Termux) hosts.
+            assumeTrue(false);
+            return;
+        }
+        assumeTrue(is64Bit);
         assertEquals(16, new SherpaOnnxCApi.SpleeterModelConfig().size());
         assertEquals(8, new SherpaOnnxCApi.UvrModelConfig().size());
         assertEquals(40, new SherpaOnnxCApi.ModelConfig().size());
@@ -33,10 +41,10 @@ public class SpleeterSeparatorTest {
     public void resampleLinearPreservesConstantSignalAndLength() {
         float[] input = new float[160];
         java.util.Arrays.fill(input, 0.5f);
-        float[] up = SpleeterSeparator.resampleLinear(input, 16_000, 44_100);
+        float[] up = VocalSeparator.resampleLinear(input, 16_000, 44_100);
         assertEquals(441, up.length);
-        assertArrayEquals(input, SpleeterSeparator.resampleLinear(up, 44_100, 16_000), 0.001f);
-        assertArrayEquals(input, SpleeterSeparator.resampleLinear(input, 16_000, 16_000), 0f);
-        assertEquals(0, SpleeterSeparator.resampleLinear(new float[0], 44_100, 16_000).length);
+        assertArrayEquals(input, VocalSeparator.resampleLinear(up, 44_100, 16_000), 0.001f);
+        assertArrayEquals(input, VocalSeparator.resampleLinear(input, 16_000, 16_000), 0f);
+        assertEquals(0, VocalSeparator.resampleLinear(new float[0], 44_100, 16_000).length);
     }
 }

@@ -48,8 +48,20 @@ import app.morphe.extension.shared.utils.Folders;
 public final class SharedOnnxRuntime {
 
     private static final String SHERPA_VERSION = "2.0.4";
+    /**
+     * Hugging Face commit of csukuangfj2/sherpa-onnx-libs whose android/aar AAR was built from
+     * sherpa-onnx master after v2.0.4. It contains the Cohere Transcribe 2 changes (upstream
+     * #4481, #4493, #4535) that no stable sherpa release includes yet. The AAR keeps the upstream
+     * 2.0.4 file name, so the revision, not the version, identifies the installed runtime.
+     * Move this pin and the Java bindings in libs.versions.toml to the next stable sherpa tag.
+     */
+    private static final String SHERPA_REVISION =
+            "ba554eee4c6bb5fa7c3fc481009c1737b7c566ad";
     private static final String JNA_VERSION = "5.17.0";
-    private static final String INSTALL_ID = "sherpa-onnx/" + SHERPA_VERSION + "/jna/" + JNA_VERSION;
+    /** Install identity: changes with the pinned revision so stale libraries are never reused. */
+    private static final String RUNTIME_ID =
+            SHERPA_VERSION + "+hf." + SHERPA_REVISION.substring(0, 7);
+    private static final String INSTALL_ID = "sherpa-onnx/" + RUNTIME_ID + "/jna/" + JNA_VERSION;
 
     /** Libraries loaded directly with {@link System#load}, in dependency order. */
     private static final List<String> DIRECT_LIBRARIES = Arrays.asList(
@@ -60,11 +72,11 @@ public final class SharedOnnxRuntime {
     private static final String JNA_DISPATCH_LIBRARY = "libjnidispatch.so";
 
     private static final Asset SHERPA_AAR = new Asset(
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v" + SHERPA_VERSION
-                    + "/sherpa-onnx-" + SHERPA_VERSION + ".aar",
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/" + SHERPA_REVISION
+                    + "/android/aar/sherpa-onnx-" + SHERPA_VERSION + ".aar",
             "sherpa-onnx-" + SHERPA_VERSION + ".aar",
-            58_117_176L,
-            "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc",
+            68_069_257L,
+            "c82c29b29ee105557b893b3eb21c8771e6216b914a4c04f3b9cb115f57a9ffec",
             DIRECT_LIBRARIES);
     private static final Asset JNA_AAR = new Asset(
             "https://repo1.maven.org/maven2/net/java/dev/jna/jna/" + JNA_VERSION
@@ -255,12 +267,13 @@ public final class SharedOnnxRuntime {
     }
 
     /**
-     * Cohere Transcribe 2.0 Nano needs runtime changes merged after v2.0.4 (language auto detection,
-     * v2 feature extraction and transcript_mode). Keep this false until the pinned runtime version
-     * is bumped to a release that includes those changes.
+     * The pinned post-v2.0.4 runtime (see {@link #SHERPA_REVISION}) includes Cohere Transcribe 2
+     * support: v2 model detection, language auto detection, transcript_mode and the v2 feature
+     * extraction fix. {@link #isRuntimeInstalled(Context)} gates this on the exact pinned build,
+     * so an older downloaded runtime is re-downloaded before this is used.
      */
     public static boolean supportsCohereTranscribeV2() {
-        return false;
+        return true;
     }
 
     /** Deletes the downloaded runtime. Libraries already loaded stay loaded until app restart. */
@@ -282,7 +295,7 @@ public final class SharedOnnxRuntime {
     /** Versioned per-ABI path so a runtime upgrade never reuses old libraries by filename. */
     private static File getRuntimeDirectory(Context context, String abi) {
         File versioned = new File(new File(context.getNoBackupFilesDir(), RUNTIME_DIRECTORY),
-                SHERPA_VERSION + "-" + JNA_VERSION);
+                RUNTIME_ID + "-" + JNA_VERSION);
         return new File(versioned, abi);
     }
 

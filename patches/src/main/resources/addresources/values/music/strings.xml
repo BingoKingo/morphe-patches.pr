@@ -1342,6 +1342,7 @@ Tap below twice to record a SponsorBlock segment"</string>
     <string name="morphe_music_lyrics_models_title">Transcription models</string>
     <string name="morphe_music_lyrics_models_section_features">Features</string>
     <string name="morphe_music_lyrics_models_section_required">Required components</string>
+    <string name="morphe_music_lyrics_models_section_separation">Vocal separation</string>
     <string name="morphe_music_lyrics_models_section_asr">Speech recognition</string>
     <string name="morphe_music_lyrics_models_section_alignment">Word alignment</string>
     <string name="morphe_music_lyrics_models_section_extensions">Extensions</string>
@@ -1350,8 +1351,10 @@ Tap below twice to record a SponsorBlock segment"</string>
     <string name="morphe_music_lyrics_model_runtime_required">Download the shared ONNX runtime first</string>
     <string name="morphe_music_lyrics_model_vad">Silero VAD</string>
     <string name="morphe_music_lyrics_model_separation">Spleeter vocal separation</string>
+    <string name="morphe_music_lyrics_model_uvr_inst_hq_4">UVR MDX-Net Inst HQ 4 vocal separation</string>
+    <string name="morphe_music_lyrics_model_kim_inst">Kim Inst vocal separation</string>
     <string name="morphe_music_lyrics_model_qwen3">Qwen3 ASR 0.6B</string>
-    <string name="morphe_music_lyrics_model_cohere">Cohere Transcribe 2 Nano (Beta)</string>
+    <string name="morphe_music_lyrics_model_cohere">Cohere Transcribe 2 Nano</string>
     <string name="morphe_music_lyrics_model_state_installed">Installed</string>
     <string name="morphe_music_lyrics_model_state_downloading">Downloading… %s%%</string>
     <string name="morphe_music_lyrics_model_state_extracting">Installing…</string>

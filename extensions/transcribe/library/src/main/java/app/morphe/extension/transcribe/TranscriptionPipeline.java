@@ -88,23 +88,32 @@ public final class TranscriptionPipeline {
             throw new IOException("Transcription model packs are not installed");
         }
         Consumer<String> stages = stageCallback != null ? stageCallback : ignored -> { };
+        long totalStart = System.nanoTime();
+        TranscribeModelPack separatorPack = TranscribeModelManager.getSelectedSeparationPack();
         stages.accept("decoding");
+        long stageStart = System.nanoTime();
         float[] pcm16k = AudioDecoder.decode(audioFile, isCancelled);
+        logStage("decoding", stageStart);
         if (isCancelled.getAsBoolean()) {
             throw new TranscriptionCancelledException();
         }
 
         stages.accept("separating");
+        stageStart = System.nanoTime();
         float[] vocals16k;
-        try (SpleeterSeparator separator = SpleeterSeparator.create(context, DEFAULT_NUM_THREADS)) {
+        try (VocalSeparator separator = VocalSeparator.create(context,
+                separatorPack, DEFAULT_NUM_THREADS)) {
             vocals16k = separator.separateVocals(pcm16k, isCancelled);
         }
+        logStage("separating[" + separatorPack.getId() + "]", stageStart);
         if (isCancelled.getAsBoolean()) {
             throw new TranscriptionCancelledException();
         }
 
         stages.accept("detecting");
+        stageStart = System.nanoTime();
         List<VadSegmenter.Segment> segments = VadSegmenter.segment(context, vocals16k);
+        logStage("detecting", stageStart);
         if (isCancelled.getAsBoolean()) {
             throw new TranscriptionCancelledException();
         }
@@ -118,6 +127,7 @@ public final class TranscriptionPipeline {
                 : TranscriptionLanguage.normalizeCode(languageCode);
 
         stages.accept("transcribing");
+        stageStart = System.nanoTime();
         List<LyricsLine> lines = new ArrayList<>(segments.size());
         List<VadSegmenter.Segment> lineSegments = new ArrayList<>(segments.size());
         String detectedLanguage = null;
@@ -149,6 +159,7 @@ public final class TranscriptionPipeline {
                 }
             }
         }
+        logStage("transcribing[" + asrPack.getId() + "]", stageStart);
         if (isCancelled.getAsBoolean()) {
             throw new TranscriptionCancelledException();
         }
@@ -159,14 +170,20 @@ public final class TranscriptionPipeline {
             alignmentLanguage = TranscriptionLanguage.detectAlignmentCode(
                     joinLines(lines), TranscribeModelManager.getAlignmentLanguageCodes());
         }
+        stageStart = System.nanoTime();
         AlignmentOutcome outcome = alignWords(context, lines, lineSegments, alignmentLanguage,
                 wordLevel, isCancelled, stages);
+        logStage("aligning", stageStart);
         if (isCancelled.getAsBoolean()) {
             throw new TranscriptionCancelledException();
         }
+        stageStart = System.nanoTime();
         List<String> agentIds = diarize
                 ? assignAgentIds(context, vocals16k, outcome.lines(), isCancelled, stages)
                 : java.util.Collections.emptyList();
+        logStage("diarizing", stageStart);
+        logStage("total[audio=" + (vocals16k.length / 16000) + "s threads="
+                + DEFAULT_NUM_THREADS + "]", totalStart);
         return new TranscriptionResult(TranscribePresets.LYRICS_OFFLINE, asrPack.getId(),
                 outcome.lines(), outcome.state(), agentIds);
     }
@@ -220,22 +237,29 @@ public final class TranscriptionPipeline {
         }
 
         Consumer<String> stages = stageCallback != null ? stageCallback : ignored -> { };
+        long totalStart = System.nanoTime();
         stages.accept("decoding");
+        long stageStart = System.nanoTime();
         float[] pcm16k = AudioDecoder.decode(audioFile, isCancelled);
+        logStage("decoding", stageStart);
         if (isCancelled.getAsBoolean()) {
             throw new TranscriptionCancelledException();
         }
 
         stages.accept("separating");
+        stageStart = System.nanoTime();
         float[] vocals16k;
-        try (SpleeterSeparator separator = SpleeterSeparator.create(context, DEFAULT_NUM_THREADS)) {
+        try (VocalSeparator separator = VocalSeparator.create(context,
+                TranscribeModelManager.getSelectedSeparationPack(), DEFAULT_NUM_THREADS)) {
             vocals16k = separator.separateVocals(pcm16k, isCancelled);
         }
+        logStage("separating", stageStart);
         if (isCancelled.getAsBoolean()) {
             throw new TranscriptionCancelledException();
         }
 
         stages.accept("aligning");
+        stageStart = System.nanoTime();
         List<LyricsLine> aligned = new ArrayList<>(lines.size());
         int alignedCount = 0;
         int attemptedCount = 0;
@@ -269,15 +293,26 @@ public final class TranscriptionPipeline {
                         line.getStartMs(), line.getEndMs(), line.getText(), words));
             }
         }
+        logStage("aligning", stageStart);
         if (isCancelled.getAsBoolean()) {
             throw new TranscriptionCancelledException();
         }
+        stageStart = System.nanoTime();
         List<String> agentIds = diarize
                 ? assignAgentIds(context, vocals16k, aligned, isCancelled, stages)
                 : java.util.Collections.emptyList();
+        logStage("diarizing", stageStart);
+        logStage("total(align-only)[audio=" + (vocals16k.length / 16000) + "s threads="
+                + DEFAULT_NUM_THREADS + "]", totalStart);
         return new TranscriptionResult(TranscribePresets.LYRICS_OFFLINE,
                 alignmentPack.getId(), aligned,
                 alignmentState(true, true, true, alignedCount, attemptedCount), agentIds);
+    }
+
+    /** Logs one pipeline stage's wall time so on-device logs show which stage dominates. */
+    private static void logStage(String stage, long startNanos) {
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        Logger.printInfo(() -> "[transcribe timing] " + stage + ": " + elapsedMs + " ms");
     }
 
     /** Sample-index bounds of a line inside 16 kHz audio, clamped to the audio length. */
