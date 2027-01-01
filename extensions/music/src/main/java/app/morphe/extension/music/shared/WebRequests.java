@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.requests.ResponseEncoding;
 
 /**
  * Requests to the InnerTube API of the YouTube and YouTube Music websites.
@@ -89,11 +90,13 @@ public final class WebRequests {
             connection.setDoOutput(true);
             connection.setRequestProperty("User-Agent", USER_AGENT);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            ResponseEncoding.forceIdentityEncoding(connection);
             Requester.writeBody(connection, payload);
 
             status = connection.getResponseCode();
             if (status == Requester.HTTP_STATUS_CODE_SUCCESS) {
-                return Requester.parseJSONObjectAndDisconnect(connection);
+                String responseBody = Requester.parseStringAndDisconnect(connection);
+                return new JSONObject(responseBody);
             }
             connection.disconnect();
             if (status != Requester.HTTP_STATUS_CODE_BAD_REQUEST) break;

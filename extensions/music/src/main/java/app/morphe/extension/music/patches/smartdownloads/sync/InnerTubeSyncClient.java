@@ -30,6 +30,7 @@ import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.innertube.utils.InnertubeText;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.requests.ResponseEncoding;
 import app.morphe.extension.shared.requests.Route;
 
 /**
@@ -177,11 +178,13 @@ final class InnerTubeSyncClient {
             connection.setDoOutput(true);
             connection.setConnectTimeout(CONNECT_TIMEOUT_MILLISECONDS);
             connection.setReadTimeout(READ_TIMEOUT_MILLISECONDS);
+            ResponseEncoding.forceIdentityEncoding(connection);
             Requester.writeBody(connection, body.toString().getBytes(StandardCharsets.UTF_8));
 
             final int status = connection.getResponseCode();
             if (status != Requester.HTTP_STATUS_CODE_SUCCESS) throw new StatusException(status);
-            return Requester.parseJSONObject(connection);
+            String responseBody = Requester.parseStringAndDisconnect(connection);
+            return new JSONObject(responseBody);
         } catch (JSONException ex) {
             // Without the cause, as its message can have the whole response.
             throw new IOException("Response is not JSON");

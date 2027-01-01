@@ -28,6 +28,7 @@ import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.requests.RequestErrors;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.requests.ResponseEncoding;
 import app.morphe.extension.shared.requests.Route;
 import app.morphe.extension.shared.spoof.ClientType;
 import app.morphe.extension.shared.utils.JsonUtils;
@@ -195,7 +196,8 @@ public final class PlaylistRequest {
 
             final int responseCode = connection.getResponseCode();
             if (responseCode == Requester.HTTP_STATUS_CODE_SUCCESS) {
-                return Requester.parseJSONObject(connection);
+                String responseBody = Requester.parseStringAndDisconnect(connection);
+                return new JSONObject(responseBody);
             }
 
             // Pulled out of the lambda because Supplier cannot propagate the checked IOException.
@@ -226,6 +228,7 @@ public final class PlaylistRequest {
         connection.setDoOutput(true);
         connection.setConnectTimeout(CONNECTION_TIMEOUT_MILLISECONDS);
         connection.setReadTimeout(CONNECTION_TIMEOUT_MILLISECONDS);
+        ResponseEncoding.forceIdentityEncoding(connection);
 
         return connection;
     }

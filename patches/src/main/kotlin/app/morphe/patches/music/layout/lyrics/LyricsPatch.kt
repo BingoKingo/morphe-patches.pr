@@ -31,6 +31,7 @@ import app.morphe.patches.music.interaction.downloads.SaveOfflinePlaylistCallFin
 import app.morphe.patches.music.interaction.downloads.hookOfflineVideoRemoved
 import app.morphe.patches.music.misc.command.commandResolverHookPatch
 import app.morphe.patches.music.misc.extension.sharedExtensionPatch
+import app.morphe.patches.music.misc.innertube.internalResponsePatch
 import app.morphe.patches.music.misc.litho.filter.lithoFilterPatch
 import app.morphe.patches.music.misc.playservice.is_9_39_or_greater
 import app.morphe.patches.music.misc.playservice.versionCheckPatch
@@ -101,6 +102,7 @@ val lyricsPatch = patch(
         commandResolverHookPatch,
         mediaSessionHookPatch,
         musicVideoInformationPatch,
+        internalResponsePatch,
         versionCheckPatch,
         // Tells which audio output plays, for the timing offset of the output.
         audioSinkWriteHookPatch,

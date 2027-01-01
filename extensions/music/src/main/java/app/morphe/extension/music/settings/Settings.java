@@ -98,6 +98,8 @@ public class Settings extends SharedYouTubeSettings {
     public static final BooleanSetting HIDE_YOUR_DOWNLOADS_SHELF = new BooleanSetting("morphe_music_hide_your_downloads_shelf", FALSE, true);
 
     // General
+    public static final BooleanSetting RESTORE_ORIGINAL_RELEASE_NAMES = new BooleanSetting("morphe_music_restore_original_release_names", FALSE, true);
+    public static final BooleanSetting RESTORE_ORIGINAL_TITLES = new BooleanSetting("morphe_music_restore_original_titles", FALSE, true);
     public static final BooleanSetting PAUSE_WHEN_MUTED = new BooleanSetting("morphe_music_pause_when_muted", FALSE, true);
     public static final BooleanSetting CASTING = new BooleanSetting("morphe_music_casting", FALSE, true);
     public static final EnumSetting<TrackChange> CASTING_UPNP_TRACK_CHANGE = new EnumSetting<>("morphe_music_casting_upnp_track_change", TrackChange.QUEUE, parent(CASTING));

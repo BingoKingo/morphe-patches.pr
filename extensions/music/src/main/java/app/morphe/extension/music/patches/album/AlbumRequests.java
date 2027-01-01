@@ -42,6 +42,7 @@ import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.innertube.queue.PlaylistQueueRenderer;
 import app.morphe.extension.shared.innertube.utils.RequestLocale;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.requests.ResponseEncoding;
 import app.morphe.extension.shared.requests.Route;
 import app.morphe.extension.shared.utils.JsonUtils;
 
@@ -486,6 +487,7 @@ public final class AlbumRequests {
             connection.setDoOutput(true);
             connection.setConnectTimeout(CONNECTION_TIMEOUT_MILLISECONDS);
             connection.setReadTimeout(CONNECTION_TIMEOUT_MILLISECONDS);
+            ResponseEncoding.forceIdentityEncoding(connection);
 
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             Requester.writeBody(connection, bytes);

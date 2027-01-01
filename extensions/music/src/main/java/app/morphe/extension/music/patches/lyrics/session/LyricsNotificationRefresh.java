@@ -26,7 +26,7 @@ import app.morphe.extension.shared.Utils;
  * The notification is posted again as is with only the title and the text changed, so it keeps
  * its id, channel, controls and artwork.
  */
-final class LyricsNotificationRefresh {
+public final class LyricsNotificationRefresh {
 
     private LyricsNotificationRefresh() {
     }
@@ -34,7 +34,7 @@ final class LyricsNotificationRefresh {
     // Media notifications do not need the notification permission.
     @SuppressLint("NotificationPermission")
     @SuppressWarnings("deprecation")
-    static void refresh(MediaSession session, @Nullable String title, @Nullable String text) {
+    public static void refresh(MediaSession session, @Nullable String title, @Nullable String text) {
         try {
             if (title == null) {
                 return;

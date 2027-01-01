@@ -72,7 +72,8 @@ public final class PlaylistShelfBinding {
     private static final class State {
         final Item original;
         final Entry entry;
-        long version = -1;
+        boolean manualEnabled;
+        long manualVersion = -1;
         Object rendered;
 
         State(Item original, Entry entry) {
@@ -128,25 +129,32 @@ public final class PlaylistShelfBinding {
     private static Object prepare(Object row, @Nullable String playlist) {
         Item item = item(row);
         if (item == null || playlist == null) return row;
+        final boolean manualEnabled = ManualSongReplacementPatch.enabled();
         // A row that was never rendered needs nothing while the patch is off.
-        if (!ManualSongReplacementPatch.enabled() && item.patch_shelfState() == null) return row;
+        if (!manualEnabled && item.patch_shelfState() == null) return row;
         try {
             State state = state(item, playlist);
             if (state == null) return row;
 
-            long version = ManualSongReplacementPatch.enabled() ? ReplacementMappings.version : -2;
-            if (state.version != version) {
-                Selection selection = ManualSongReplacementPatch.enabled()
+            final long manualVersion = manualEnabled ? ReplacementMappings.version : -1;
+            if (state.manualEnabled != manualEnabled
+                    || state.manualVersion != manualVersion) {
+                final Selection selection = manualEnabled
                         ? ReplacementMappings.selection(state.entry.video())
                         : null;
+                byte[] originalBytes = PlaylistTagsPatch.serialize(state.original);
+                if (originalBytes == null) return row;
+                byte[] result = selection == null
+                        ? originalBytes
+                        : render(originalBytes, state.entry, selection);
                 Object rendered = state.original;
-                if (selection != null) {
-                    byte[] original = PlaylistTagsPatch.serialize(state.original);
-                    rendered = state.original.patch_parseShelf(render(original, state.entry, selection));
+                if (result != originalBytes) {
+                    rendered = state.original.patch_parseShelf(result);
                     ((Item) rendered).patch_shelfState(state);
                 }
                 state.rendered = rendered;
-                state.version = version;
+                state.manualEnabled = manualEnabled;
+                state.manualVersion = manualVersion;
             }
             if (state.rendered == item) return row;
             return row instanceof Wrapper wrapper ? wrapper.patch_wrapShelf(state.rendered) : state.rendered;

@@ -62,6 +62,10 @@ public final class MiniplayerLyrics {
 
     private static boolean mirrored;
 
+    public static boolean isMirrored() {
+        return mirrored;
+    }
+
     @Nullable
     private static CharSequence preMirrorTitle;
     @Nullable

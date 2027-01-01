@@ -195,6 +195,12 @@ Export folder: %s"</string>
     <string name="morphe_music_app_language_summary_default">System language</string>
     <string name="morphe_music_app_language_summary_unsupported">Requires Android 13 or later</string>
 
+    <!-- misc.originaltitles.restoreOriginalTitlesPatch -->
+    <string name="morphe_music_restore_original_release_names_title">Restore original release names</string>
+    <string name="morphe_music_restore_original_release_names_summary">Shows original-language song, artist and album names for the currently playing track instead of localized ones</string>
+    <string name="morphe_music_restore_original_titles_title">Restore original titles</string>
+    <string name="morphe_music_restore_original_titles_summary">Shows the original title for the currently playing track instead of the auto-translated one</string>
+
     <!-- ad.hideAdsPatch -->
     <string name="morphe_music_hide_get_premium_label_title">Hide \'Get Music Premium\' label</string>
     <string name="morphe_music_hide_music_premium_promotions_title">Hide Music Premium promotions</string>

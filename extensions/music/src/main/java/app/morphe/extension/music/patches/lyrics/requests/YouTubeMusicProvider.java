@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
+import app.morphe.extension.music.patches.innertube.InternalResponseStore;
 import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.MiniLyricsTimeline;
@@ -26,6 +27,7 @@ import app.morphe.extension.music.patches.lyrics.utils.HtmlEntities;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.innertube.utils.InnertubeText;
 import app.morphe.extension.shared.requests.Requester;
+import app.morphe.extension.shared.requests.ResponseEncoding;
 import app.morphe.extension.shared.utils.JsonUtils;
 
 public final class YouTubeMusicProvider implements LyricsProvider {
@@ -61,7 +63,8 @@ public final class YouTubeMusicProvider implements LyricsProvider {
             if (code != Requester.HTTP_STATUS_CODE_SUCCESS) {
                 throw new IOException("YTMusic /next returned HTTP " + code);
             }
-            JSONObject response = Requester.parseJSONObject(conn);
+            String responseBody = Requester.parseStringAndDisconnect(conn);
+            JSONObject response = new JSONObject(responseBody);
             return extractLyricsBrowseId(response);
         } finally {
             conn.disconnect();
@@ -265,6 +268,7 @@ public final class YouTubeMusicProvider implements LyricsProvider {
         conn.setRequestProperty("Accept", "*/*");
         conn.setRequestProperty("Cookie", "SOCS=CAI");
         conn.setRequestProperty("Origin", "https://music.youtube.com");
+        ResponseEncoding.forceIdentityEncoding(conn);
         conn.setDoOutput(true);
 
         byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
@@ -293,7 +297,12 @@ public final class YouTubeMusicProvider implements LyricsProvider {
             throw new IOException("YTMusic lyrics lookup requires a video ID");
         }
 
-        String browseId = fetchLyricsBrowseId(videoId);
+        String browseId = InternalResponseStore.getLyricsBrowseId(videoId);
+        if (browseId != null) {
+            Logger.printDebug(() -> "YTMusic using internal watch-next lyrics tab for " + videoId);
+        } else {
+            browseId = fetchLyricsBrowseId(videoId);
+        }
         if (browseId == null) {
             return null;
         }
@@ -349,7 +358,8 @@ public final class YouTubeMusicProvider implements LyricsProvider {
             if (LyricsRequests.hasFailed(name(), conn)) {
                 return null;
             }
-            JSONObject response = Requester.parseJSONObject(conn);
+            String responseBody = Requester.parseStringAndDisconnect(conn);
+            JSONObject response = new JSONObject(responseBody);
             return parseLyricsResponse(response);
         } finally {
             conn.disconnect();

@@ -30,6 +30,8 @@ message CaptionTrack {
   // Such as ".en", or "a.en" for captions made by speech recognition.
   optional string vssId = 3;
   optional string languageCode = 4;
+  optional string kind = 5;
+  optional bool isTranslatable = 7;
 }
 
 // Field numbers read off a real player response, since asking for "videoDetails"
@@ -40,6 +42,7 @@ message VideoDetails {
   optional int32 lengthSeconds = 16;
   optional string channelId = 19;
   optional ThumbnailList thumbnail = 25;
+  optional string shortDescription = 21;
   optional string ownerChannelName = 33;
   optional bool isPrivate = 37;
   // MusicVideoType of YouTube Music, such as 1 for a song and 2 for a music video.

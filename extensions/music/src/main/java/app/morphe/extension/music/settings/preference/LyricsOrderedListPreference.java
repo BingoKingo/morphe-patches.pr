@@ -827,7 +827,7 @@ public final class LyricsOrderedListPreference extends Preference {
 
     private static boolean isTokenRequired(String id) {
         StringSetting setting = switch (id) {
-            case "Captions" -> Settings.LYRICS_CAPTION_COOKIES;
+            // Cookies are optional for captions; the app's own player response is reused first.
             case "Spotify" -> Settings.SPOTIFY_TOKEN;
             case "Deezer" -> Settings.DEEZER_ARL;
             default -> null;

@@ -19,6 +19,7 @@ import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import app.morphe.extension.music.patches.innertube.InternalResponseStore;
 import app.morphe.extension.music.patches.lyrics.LyricsAvailability;
 import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
@@ -64,18 +66,11 @@ public final class CaptionsFetcher {
 
     private static final String CAPTION_USER_AGENT = LyricsRequests.CHROME_DESKTOP_USER_AGENT;
 
-    private static final String SW_COOKIE_URL = "https://www.youtube.com/sw.js";
-    private static final List<String> COOKIE_KEYS = Arrays.asList(
-            "YSC", "VISITOR_INFO1_LIVE", "VISITOR_PRIVACY_METADATA", "__Secure-ROLLOUT_TOKEN"
-    );
     private static final List<String> REQUIRED_USER_COOKIE_KEYS = Arrays.asList(
             "SID", "HSID", "SSID", "SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID", "LOGIN_INFO"
     );
-    private static final long COOKIE_CACHE_DURATION_MS = 30L * 24 * 60 * 60 * 1000;
     private static final Pattern BRACKETS_PATTERN = Pattern.compile("\\[[^]]*]");
     private static final Pattern PARENTHESES_PATTERN = Pattern.compile("\\([^)]*\\)");
-    private static volatile String cachedCookies = null;
-    private static volatile long cachedCookiesTime = 0;
 
     private CaptionsFetcher() {
     }
@@ -193,12 +188,115 @@ public final class CaptionsFetcher {
         return new CaptionsOutcome(null, null, null, false, innertubeTrack, null);
     }
 
+    private static final long CAPTION_LIST_CACHE_MS = 30_000;
+    private static final Map<String, CaptionListResult> captionListCache =
+            Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CaptionListResult> eldest) {
+                    return size() > 32;
+                }
+            });
+    private static final Map<String, Long> captionListCacheTimes =
+            Collections.synchronizedMap(new java.util.LinkedHashMap<>());
+
     @Nullable
     private static CaptionListResult findCaptionList(String videoId) {
-        String json = fetchInnertubePlayer(videoId);
-        if (json == null) {
+        synchronized (captionListCache) {
+            Long cachedAt = captionListCacheTimes.get(videoId);
+            CaptionListResult cached = captionListCache.get(videoId);
+            if (cached != null && cachedAt != null
+                    && System.currentTimeMillis() - cachedAt < CAPTION_LIST_CACHE_MS) {
+                return cached;
+            }
+        }
+        CaptionListResult result = findCaptionListUncached(videoId);
+        if (result != null && result.errorReason() == null) {
+            synchronized (captionListCache) {
+                captionListCache.put(videoId, result);
+                captionListCacheTimes.put(videoId, System.currentTimeMillis());
+            }
+        }
+        return result;
+    }
+
+    @Nullable
+    private static CaptionListResult findCaptionListUncached(String videoId) {
+        String cookies = normalizeCookies(Settings.LYRICS_CAPTION_COOKIES.get());
+        if (!cookies.isEmpty()) {
+            String json = fetchInnertubePlayer(videoId, cookies);
+            if (json != null) {
+                CaptionListResult direct = parseCaptionList(json, videoId);
+                if (isUsableCaptionList(direct)) {
+                    return direct;
+                }
+            }
+            Logger.printDebug(() -> "Cookied caption request had no usable tracks for " + videoId
+                    + ", trying internal response");
+        }
+
+        CaptionListResult internal = findInternalCaptionList(videoId);
+        if (isUsableCaptionList(internal)) {
+            return internal;
+        }
+
+        String json = fetchInnertubePlayer(videoId, null);
+        if (json != null) {
+            CaptionListResult noCookie = parseCaptionList(json, videoId);
+            if (isUsableCaptionList(noCookie)) {
+                Logger.printDebug(() -> "Using caption response without cookies for " + videoId);
+                return noCookie;
+            }
+            if (internal == null) return noCookie;
+        }
+        return internal;
+    }
+
+    private static boolean isUsableCaptionList(@Nullable CaptionListResult result) {
+        return result != null && result.errorReason() == null && !result.tracks().isEmpty();
+    }
+
+    @Nullable
+    private static CaptionListResult findInternalCaptionList(String videoId) {
+        InternalResponseStore.CaptionsData data = InternalResponseStore.getCaptions(videoId);
+        if (data == null || data.tracks().isEmpty()) {
             return null;
         }
+        try {
+            List<CaptionTrack> tracks = new ArrayList<>(data.tracks().size());
+            for (InternalResponseStore.CaptionTrackData track : data.tracks()) {
+                String baseUrl = track.baseUrl().replace("\\u0026", "&")
+                        .replace("\\u003d", "=")
+                        .replace("\\u003e", ">")
+                        .replace("\\u003c", "<");
+                String langCode = track.languageCode();
+                if (langCode.isEmpty()) {
+                    langCode = extractLangFromUrl(baseUrl);
+                }
+                if (langCode.isEmpty()) continue;
+                String kind = track.kind();
+                boolean isAsr = "asr".equals(kind);
+                String name = langCode + (isAsr ? " (auto-generated)" : "");
+                String vssId = track.vssId();
+                boolean isTranslation = vssId.startsWith(".") || vssId.startsWith(".a.");
+                boolean hasTlang = baseUrl.contains("&tlang=") || baseUrl.contains("?tlang=");
+                tracks.add(new CaptionTrack(baseUrl, langCode, vssId, isAsr,
+                        track.isTranslatable(), isTranslation, hasTlang, name));
+            }
+            if (tracks.isEmpty()) return null;
+            String poToken = resolvePoToken(videoId, null);
+            String sourceLangCode = determineSourceLanguage(tracks, null, null, null,
+                    Collections.emptySet());
+            Logger.printDebug(() -> "Reusing internal player captions for " + videoId
+                    + ": tracks=" + tracks.size());
+            return new CaptionListResult(true, tracks, poToken, null,
+                    sourceLangCode, null, null);
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "Could not read internal captions for " + videoId, ex);
+            return null;
+        }
+    }
+
+    private static CaptionListResult parseCaptionList(String json, String videoId) {
         TrackInfo innertubeTrack = extractVideoDetails(json);
         String videoLangCode = extractVideoLanguageCode(json);
 
@@ -208,16 +306,7 @@ public final class CaptionsFetcher {
                     null, videoLangCode, errorReason);
         }
 
-        String resolvedPoToken = extractPoToken(json);
-        if (resolvedPoToken == null || resolvedPoToken.isEmpty()) {
-            try {
-                resolvedPoToken = PoTokenManager.getPlayerPoToken(videoId,
-                        VisitorIdRequester.getVisitorId(ClientType.ANDROID, null));
-            } catch (Exception ex) {
-                Logger.printDebug(() -> "Could not resolve a player PoToken", ex);
-            }
-        }
-        String poToken = resolvedPoToken;
+        String poToken = resolvePoToken(videoId, json);
         final int tracksIdx = json.indexOf("\"captionTracks\":[");
         if (tracksIdx < 0) {
             return new CaptionListResult(false, new ArrayList<>(), poToken, innertubeTrack,
@@ -232,6 +321,20 @@ public final class CaptionsFetcher {
 
         return new CaptionListResult(true, tracks, poToken, innertubeTrack,
                 sourceLangCode, videoLangCode, null);
+    }
+
+    @Nullable
+    private static String resolvePoToken(String videoId, @Nullable String json) {
+        String resolvedPoToken = json == null ? null : extractPoToken(json);
+        if (resolvedPoToken == null || resolvedPoToken.isEmpty()) {
+            try {
+                resolvedPoToken = PoTokenManager.getPlayerPoToken(videoId,
+                        VisitorIdRequester.getVisitorId(ClientType.ANDROID, null));
+            } catch (Exception ex) {
+                Logger.printDebug(() -> "Could not resolve a player PoToken", ex);
+            }
+        }
+        return resolvedPoToken;
     }
 
     /**
@@ -623,60 +726,6 @@ public final class CaptionsFetcher {
         return manualMatch != null ? manualMatch : asrMatch;
     }
 
-    private static String getCookies() {
-        String userCookies = normalizeCookies(Settings.LYRICS_CAPTION_COOKIES.get());
-        if (!userCookies.isEmpty()) {
-            return userCookies;
-        }
-
-        if (cachedCookies != null && !cachedCookies.isEmpty()
-                && (System.currentTimeMillis() - cachedCookiesTime) < COOKIE_CACHE_DURATION_MS) {
-            return cachedCookies;
-        }
-
-        HttpURLConnection conn = null;
-        try {
-            conn = Requester.openConnection(SW_COOKIE_URL);
-            conn.setRequestMethod("GET");
-            conn.setRequestProperty("User-Agent", CAPTION_USER_AGENT);
-            conn.setRequestProperty("Referer", "https://www.youtube.com/");
-            conn.setRequestProperty("Accept", "*/*");
-            conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
-
-            final int responseCode = conn.getResponseCode();
-            if (responseCode == Requester.HTTP_STATUS_CODE_SUCCESS) {
-                List<String> setCookies = conn.getHeaderFields().get("Set-Cookie");
-                cachedCookies = parseCookies(setCookies);
-                cachedCookiesTime = System.currentTimeMillis();
-                return cachedCookies;
-            }
-        } catch (Exception ex) {
-            Logger.printDebug(() -> "Could not fetch cookies", ex);
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-        return "";
-    }
-
-    private static String parseCookies(List<String> setCookies) {
-        if (setCookies == null || setCookies.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (String setCookie : setCookies) {
-            String entry = setCookie.split(";")[0].trim();
-            final int eq = entry.indexOf('=');
-            if (eq > 0) {
-                String key = entry.substring(0, eq).trim();
-                if (COOKIE_KEYS.contains(key)) {
-                    if (Utils.isNotEmpty(sb)) sb.append("; ");
-                    sb.append(entry);
-                }
-            }
-        }
-        return sb.toString();
-    }
-
     @Nullable
     private static String extractCookieValue(String cookieHeader, String key) {
         if (cookieHeader == null || cookieHeader.isEmpty()) return null;
@@ -753,10 +802,11 @@ public final class CaptionsFetcher {
             conn.setRequestProperty("X-YouTube-Client-Version", "2.20250101.00.00");
             conn.setRequestProperty("X-Goog-AuthUser", "0");
 
+            Requester.setHeaders(conn, AuthUtils.getRequestHeader());
             if (cookies != null && !cookies.isEmpty()) {
                 conn.setRequestProperty("Cookie", cookies);
                 String sapisidHash = computeSapisidHash(cookies);
-                if (sapisidHash != null) {
+                if (sapisidHash != null && AuthUtils.getAuthorization().isEmpty()) {
                     conn.setRequestProperty("Authorization", sapisidHash);
                 }
             }
@@ -810,10 +860,11 @@ public final class CaptionsFetcher {
     }
 
     @Nullable
-    private static String fetchInnertubePlayer(String videoId) {
+    private static String fetchInnertubePlayer(String videoId, @Nullable String cookies) {
         try {
             String bodyStr = buildPlayerRequestBody(videoId);
-            return postInnertubePlayer(bodyStr, getCookies(), CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
+            return postInnertubePlayer(bodyStr, cookies,
+                    CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
         } catch (Exception ex) {
             Logger.printDebug(() -> "Could not fetch InnerTube player", ex);
             return null;
@@ -964,8 +1015,8 @@ public final class CaptionsFetcher {
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("User-Agent", CAPTION_USER_AGENT);
 
-            String cookies = getCookies();
-            if (cookies != null && !cookies.isEmpty()) {
+            String cookies = normalizeCookies(Settings.LYRICS_CAPTION_COOKIES.get());
+            if (!cookies.isEmpty()) {
                 conn.setRequestProperty("Cookie", cookies);
             }
 

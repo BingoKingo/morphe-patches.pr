@@ -30,6 +30,7 @@ import app.morphe.patches.music.interaction.playlisttracktap.CommandResolverFing
 import app.morphe.patches.music.interaction.playlisttracktap.WatchEndpointCommandBuilderFingerprint
 import app.morphe.patches.music.interaction.playlisttracktap.playlistTrackTapPatch
 import app.morphe.patches.music.misc.audiovideoswitch.enableAudioVideoSwitchPatch
+import app.morphe.patches.music.misc.extension.sharedExtensionPatch
 import app.morphe.patches.music.misc.playservice.is_9_44_or_greater
 import app.morphe.patches.music.misc.playservice.versionCheckPatch
 import app.morphe.patches.music.misc.proto.elementProtoParserHookPatch
@@ -115,6 +116,22 @@ private fun MutableClass.addReplaceProtoMethod(
     """
 )
 
+internal val musicDisplayHooksPatch = patch(
+    description = "Hooks the playlist shelf and queue display for extension track metadata.",
+) {
+    dependsOn(
+        sharedExtensionPatch,
+        fixProtoLibraryPatch,
+        elementProtoParserHookPatch,
+        versionCheckPatch,
+    )
+
+    execute {
+        hookPlaylistShelf()
+        hookQueueDisplay()
+    }
+}
+
 @Suppress("unused")
 val manualSongReplacementPatch = patch(
     name = "Manual song replacement",
@@ -123,6 +140,7 @@ val manualSongReplacementPatch = patch(
     default = false,
 ) {
     dependsOn(
+        musicDisplayHooksPatch,
         fixProtoLibraryPatch,
         elementProtoParserHookPatch,
         enableAudioVideoSwitchPatch,
@@ -146,8 +164,7 @@ val manualSongReplacementPatch = patch(
         hookElement("$EXTENSION/PlaylistDisplay;->element")
         hookPlaylistPages()
         hookPlaylistMenus()
-        hookPlaylistShelf()
-        hookQueue()
+        hookQueuePayloads()
 
         // The replace item has no command, so the app only closes the menu when it is clicked.
         hookMenuItemClick("$PATCH_CLASS->menuClick(Ljava/lang/Object;)V")
@@ -418,11 +435,9 @@ private fun hookPlaylistShelf() {
 }
 
 /**
- * Plays and shows replacements in the queue.
+ * Keeps the payload of queue items for replacements that play in the queue.
  */
-private fun hookQueue() {
-    val bind = QueueRowBindingFingerprint.originalMethod
-    val renderer = bind.parameterTypes[1].toString()
+private fun hookQueuePayloads() {
     val constructorClass = QueueItemConstructorFingerprint.originalMethod.definingClass
 
     // Plain items (id, renderer, flag) and items with an audio/video counterpart
@@ -439,10 +454,17 @@ private fun hookQueue() {
     }
     check(payloads.any { (type, _) -> type == constructorClass }) { "Missing queue item payload of $constructorClass" }
 
-    payloads.forEach { (type, field) ->
-        hookQueuePayload(type, field)
-        hookQueueDisplay(type, bind, renderer)
-    }
+    payloads.forEach { (type, field) -> hookQueuePayload(type, field) }
+}
+
+/**
+ * Shows extension track metadata in the queue, without depending on manual replacement.
+ */
+private fun hookQueueDisplay() {
+    val bind = QueueRowBindingFingerprint.originalMethod
+    val renderer = bind.parameterTypes[1].toString()
+    val items = QueueItemImplementationFingerprint.matchAll().map { it.originalClassDef }.distinctBy { it.type }
+    items.forEach { item -> hookQueueDisplay(item.type, bind, renderer) }
 
     QueueRowBindingFingerprint.method.addInstructions(
         0,

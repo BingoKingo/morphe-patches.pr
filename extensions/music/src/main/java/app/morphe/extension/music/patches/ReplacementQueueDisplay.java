@@ -41,7 +41,7 @@ public final class ReplacementQueueDisplay {
     private static final int RENDERER_NAVIGATION = 7;
 
     private record State(Object source, @Nullable Entry entry, @Nullable Selection selection,
-                         long version, Object display) {
+                         boolean manualEnabled, long manualVersion, Object display) {
     }
 
     private ReplacementQueueDisplay() {
@@ -63,18 +63,20 @@ public final class ReplacementQueueDisplay {
      */
     public static Object display(Object row, @Nullable Object source) {
         if (!(row instanceof Item item) || source == null) return source;
-        boolean enabled = ManualSongReplacementPatch.enabled();
-        if (!enabled && item.patch_queueDisplayState() == null) return source;
+        final boolean manualEnabled = ManualSongReplacementPatch.enabled();
+        if (!manualEnabled && item.patch_queueDisplayState() == null) return source;
 
-        long version = enabled ? ReplacementMappings.version : -1;
+        final long manualVersion = manualEnabled ? ReplacementMappings.version : -1;
         State old = item.patch_queueDisplayState() instanceof State state && state.source == source ? state : null;
-        if (old != null && old.version == version) return old.display;
+        if (old != null
+                && old.manualEnabled == manualEnabled
+                && old.manualVersion == manualVersion) return old.display;
 
         Entry entry = old == null ? null : old.entry;
         Selection selection = null;
         Object display = source;
         try {
-            if (enabled && !ReplacementMappings.isEmpty()) {
+            if (manualEnabled) {
                 byte[] bytes = null;
                 if (entry == null) {
                     bytes = PlaylistTagsPatch.serialize(source);
@@ -82,13 +84,14 @@ public final class ReplacementQueueDisplay {
                     entry = bytes == null ? null : PlaylistTagsProto.entry(
                             new ProtoMessage(bytes).messageField(RENDERER_NAVIGATION).serializedBytes());
                 }
-                selection = entry == null ? null : ReplacementMappings.selection(entry.video());
+                if (!ReplacementMappings.isEmpty()) {
+                    selection = entry == null ? null : ReplacementMappings.selection(entry.video());
+                }
                 if (selection != null) {
-                    if (old != null && old.selection == selection) {
-                        display = old.display;
-                    } else {
-                        if (bytes == null) bytes = PlaylistTagsPatch.serialize(source);
-                        display = item.patch_parseQueueRenderer(render(bytes, selection.renderer()));
+                    if (bytes == null) bytes = PlaylistTagsPatch.serialize(source);
+                    if (bytes != null) {
+                        byte[] rendered = render(bytes, selection.renderer());
+                        if (rendered != bytes) display = item.patch_parseQueueRenderer(rendered);
                     }
                 }
             }
@@ -97,7 +100,8 @@ public final class ReplacementQueueDisplay {
             display = source;
             selection = null;
         }
-        item.patch_queueDisplayState(new State(source, entry, selection, version, display));
+        item.patch_queueDisplayState(new State(source, entry, selection,
+                manualEnabled, manualVersion, display));
         return display;
     }
 

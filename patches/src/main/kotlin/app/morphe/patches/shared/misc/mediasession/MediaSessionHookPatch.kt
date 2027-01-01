@@ -10,6 +10,7 @@ package app.morphe.patches.shared.misc.mediasession
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.shared.MediaSessionSetMetadataFingerprint
@@ -18,10 +19,20 @@ import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/shared/patches/MediaSessionPatch;"
 
-private class Hook(val extensionMethod: String, val passSession: Boolean = false)
+private class Hook(
+    val extensionMethod: String,
+    val passSession: Boolean = false,
+    val replacesArgument: Boolean = false,
+)
 
+private val setMetadataTransformHooks = mutableListOf<Hook>()
 private val setMetadataHooks = mutableListOf<Hook>()
 private val setPlaybackStateHooks = mutableListOf<Hook>()
+
+/** Replaces `MediaMetadata` before `MediaSession.setMetadata`. */
+internal fun addSetMetadataTransformHook(extensionMethod: String) {
+    setMetadataTransformHooks += Hook(extensionMethod, passSession = true, replacesArgument = true)
+}
 
 /**
  * Calls an extension method before each `MediaSession.setMetadata`.
@@ -61,12 +72,15 @@ internal val mediaSessionHookPatch = patch(
             "$EXTENSION_CLASS->onSetMetadata(Landroid/media/session/MediaSession;Landroid/media/MediaMetadata;)V",
             passSession = true
         )
-        MediaSessionSetMetadataFingerprint.addHooks(listOf(sessionHook) + setMetadataHooks)
+        MediaSessionSetMetadataFingerprint.addHooks(
+            setMetadataTransformHooks + listOf(sessionHook) + setMetadataHooks
+        )
         val playbackStateHook = Hook(
             "$EXTENSION_CLASS->onSetPlaybackState(Landroid/media/session/PlaybackState;)V"
         )
         MediaSessionSetPlaybackStateFingerprint.addHooks(listOf(playbackStateHook) + setPlaybackStateHooks)
 
+        setMetadataTransformHooks.clear()
         setMetadataHooks.clear()
         setPlaybackStateHooks.clear()
     }
@@ -83,7 +97,17 @@ private fun Fingerprint.addHooks(hooks: List<Hook>) {
         // Reversed, as each one goes in front of the previous one.
         hooks.asReversed().forEach { hook ->
             val registers = if (hook.passSession) "v${call.registerC}, v${call.registerD}" else "v${call.registerD}"
-            addInstruction(index, "invoke-static { $registers }, ${hook.extensionMethod}")
+            if (hook.replacesArgument) {
+                addInstructions(
+                    index,
+                    """
+                        invoke-static { $registers }, ${hook.extensionMethod}
+                        move-result-object v${call.registerD}
+                    """
+                )
+            } else {
+                addInstruction(index, "invoke-static { $registers }, ${hook.extensionMethod}")
+            }
         }
     }
 }
