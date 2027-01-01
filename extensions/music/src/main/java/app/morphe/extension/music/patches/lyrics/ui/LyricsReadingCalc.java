@@ -16,11 +16,9 @@ import app.morphe.extension.music.patches.lyrics.derive.LyricsRomanizer;
 import app.morphe.extension.music.patches.lyrics.model.LyricsBracketSplitter;
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.Word;
-import app.morphe.extension.music.patches.lyrics.romanizers.JapaneseMoraSplitter;
 import app.morphe.extension.music.patches.lyrics.romanizers.KanaRomanizer;
-import app.morphe.extension.music.patches.lyrics.romanizers.KoreanReadingAligner;
 import app.morphe.extension.music.patches.lyrics.romanizers.LocalRomanizer;
-import app.morphe.extension.music.patches.lyrics.romanizers.ReadingSlotAligner;
+import app.morphe.extension.music.patches.lyrics.romanizers.ReadingAligner;
 import app.morphe.extension.music.patches.lyrics.romanizers.ScriptDetector;
 import app.morphe.extension.music.patches.lyrics.utils.TextTrim;
 import app.morphe.extension.music.settings.Settings;
@@ -348,30 +346,33 @@ final class LyricsReadingCalc {
             }
         }
         final boolean hasWholeRoman = wholeRoman != null && !wholeRoman.trim().isEmpty();
-        if (wantRoman && anyNativeNonEmpty && (hasNativeTimingRomaji || (embeddedReading && !hasWholeRoman))) {
+        if (wantRoman && hasNativeTimingRomaji && anyNativeNonEmpty) {
+            boolean valid = true;
             for (int i = 0; i < n; i++) {
                 if (isLatinWord[i]) {
                     romTexts[i] = "";
                     romTrailingSpaces[i] = false;
-                } else {
-                    String r = timings.get(i).romaji();
-                    r = r != null ? LyricsTextUtils.stripBidiControls(LyricsTextUtils.isSecondaryLine(line) ? LyricsBracketSplitter.stripAllBrackets(r) : r) : "";
-                    String trimmed = r.trim();
-                    if (trimmed.isEmpty() || (!allowTransliteration && ScriptDetector.containsCjk(trimmed))
-                            || trimmed.equalsIgnoreCase(ownWords[i])) {
-                        // Fill holes left after slicing mixed Han/Kana ruby words using the slot guide.
-                        String fallback = !hasNativeTimingRomaji ? phoneticGuideFor(ownWords[i], mainText) : "";
-                        fallback = fallback != null ? fallback.trim() : "";
-                        romTexts[i] = (!fallback.isEmpty() && (allowTransliteration || !ScriptDetector.containsCjk(fallback))
-                                && !fallback.equalsIgnoreCase(ownWords[i])) ? fallback : "";
-                        romTrailingSpaces[i] = !romTexts[i].isEmpty() && timings.get(i).hasTrailingSpace();
-                    } else {
-                        romTrailingSpaces[i] = r.endsWith(" ") || timings.get(i).hasTrailingSpace();
-                        romTexts[i] = trimmed;
-                    }
+                    continue;
+                }
+                String r = timings.get(i).romaji();
+                r = r != null ? LyricsTextUtils.stripBidiControls(LyricsTextUtils.isSecondaryLine(line) ? LyricsBracketSplitter.stripAllBrackets(r) : r) : "";
+                String trimmed = r.trim();
+                if (trimmed.isEmpty() || (!allowTransliteration && ScriptDetector.containsCjk(trimmed))
+                        || trimmed.equalsIgnoreCase(ownWords[i])) {
+                    valid = false;
+                    break;
+                }
+                romTrailingSpaces[i] = r.endsWith(" ") || timings.get(i).hasTrailingSpace();
+                romTexts[i] = trimmed;
+            }
+            if (valid) {
+                populated = true;
+            } else {
+                for (int i = 0; i < n; i++) {
+                    romTexts[i] = "";
+                    romTrailingSpaces[i] = false;
                 }
             }
-            populated = true;
         }
 
         // If romanizedLines itself already carries per-word readings (for example Kuromoji-aligned
@@ -379,7 +380,7 @@ final class LyricsReadingCalc {
         // re-guessing. Only bypass wholeRoman when all readable non-Latin slots are already covered.
         if (wantRoman && !populated && tryPopulateAlignedWordReadings(
                 line, index, romanizedLines, timings, mainText, ownWords, isLatinWord,
-                ownRuby, rubyIsOriginal, allowTransliteration, hasWholeRoman,
+                ownRuby, rubyIsOriginal, allowTransliteration,
                 romTexts, romTrailingSpaces)) {
             populated = true;
         }
@@ -429,90 +430,62 @@ final class LyricsReadingCalc {
 
             if (wholeRoman != null && !wholeRoman.trim().isEmpty()) {
                 String strippedWhole = LyricsTextUtils.stripBidiControls(wholeRoman).trim();
-                ReadingSlotAligner.AlignedChunk[] jaAligned =
-                        JapaneseMoraSplitter.alignJapaneseLineToSlots(
-                                strippedWhole, ownWords, isLatinWord, guides);
-                ReadingSlotAligner.AlignedChunk[] koAligned = (jaAligned == null
-                        && KoreanReadingAligner.hasKoreanScript(ownWords))
-                        ? KoreanReadingAligner.alignKoreanLineToSlots(
-                                strippedWhole, ownWords, isLatinWord, guides)
-                        : null;
-                ReadingSlotAligner.AlignedChunk[] scriptAligned =
-                        jaAligned != null ? jaAligned : koAligned;
-                String readingKey = readingKey(wholeRoman);
-                if (scriptAligned != null && scriptAligned.length == n) {
+                ReadingAligner.Result aligned = ReadingAligner.align(
+                        strippedWhole, ownWords, isLatinWord, guides);
+                if (aligned != null) {
+                    String[] chunks = aligned.chunks();
+                    boolean[] spaces = aligned.trailingSpaces();
+                    boolean valid = true;
                     for (int i = 0; i < n; i++) {
                         if (isLatinWord[i]) {
                             romTexts[i] = "";
                             romTrailingSpaces[i] = false;
                             continue;
                         }
-                        String chunk = scriptAligned[i] != null && scriptAligned[i].text() != null
-                                ? scriptAligned[i].text().trim() : "";
-                        boolean trailingSpace = scriptAligned[i] != null && scriptAligned[i].trailingSpace();
-                        final boolean hole = chunk.isEmpty();
-                        if (hole || (!allowTransliteration && ScriptDetector.containsCjk(chunk))
-                                || chunk.equalsIgnoreCase(ownWords[i])) {
-                            String guide = guides.get(i);
-                            String guideTrim = guide != null ? guide.trim() : "";
-                            if (koAligned != null) {
-                                chunk = (!guideTrim.isEmpty() && !guideTrim.equalsIgnoreCase(ownWords[i]))
-                                        ? guideTrim : "";
-                            } else {
-                                chunk = embeddedReading || guideTrim.isEmpty()
-                                        || (hole && readingKey.contains(readingKey(guideTrim)))
-                                        ? "" : guideTrim;
-                            }
-                            if (!chunk.isEmpty() && hole && i > 0) {
-                                for (int prev = i - 1; prev >= 0; prev--) {
-                                    if (!romTexts[prev].isEmpty()) {
-                                        romTrailingSpaces[prev] = true;
-                                        break;
-                                    }
-                                }
-                            }
+                        String chunk = i < chunks.length && chunks[i] != null ? chunks[i].trim() : "";
+                        if (hasReadableText(ownWords[i]) && chunk.isEmpty()) {
+                            valid = false;
+                            break;
+                        }
+                        if (!chunk.isEmpty() && ((!allowTransliteration && ScriptDetector.containsCjk(chunk))
+                                || chunk.equalsIgnoreCase(ownWords[i]))) {
+                            valid = false;
+                            break;
                         }
                         romTexts[i] = chunk;
-                        romTrailingSpaces[i] = !chunk.isEmpty() && trailingSpace;
+                        romTrailingSpaces[i] = !chunk.isEmpty() && i < spaces.length && spaces[i];
                     }
-                } else {
-                    String[] aligned = LocalRomanizer.allocateReading(
-                            strippedWhole, n, guides,
-                            LocalRomanizer.hasCjkWord(ownWords));
-                    for (int i = 0; i < n; i++) {
-                        if (isLatinWord[i]) {
-                            romTexts[i] = "";
-                            romTrailingSpaces[i] = false;
-                            continue;
-                        }
-                        String chunk = i < aligned.length && aligned[i] != null ? aligned[i] : "";
-                        final boolean chunkTrailingSpace = chunk.endsWith(" ");
-                        chunk = chunk.trim();
-                        final boolean hole = chunk.isEmpty();
-                        if (hole || (!allowTransliteration && ScriptDetector.containsCjk(chunk))
-                                || chunk.equalsIgnoreCase(ownWords[i])) {
-                            String guide = guides.get(i);
-                            // A hole stays a hole when the line's reading already says this syllable somewhere:
-                            // the guide is then a tail of a word the allocator placed in another slot.
-                            chunk = embeddedReading || (hole && readingKey.contains(readingKey(guide)))
-                                    ? "" : guide;
-                        }
-                        // Korean without spaces reads as one word
-                        if (!ownWords[i].contains(" ") && chunk.contains(" ")
-                                && ScriptDetector.contains(ownWords[i], Character.UnicodeScript.HANGUL)) {
-                            chunk = chunk.replace(" ", "");
-                        }
-                        romTexts[i] = chunk;
-                        romTrailingSpaces[i] = chunkTrailingSpace;
-                    }
-                    // Single-token reading can't wrap; spread over syllables so the line can
-                    // break instead of running off the right edge.
-                    if (!embeddedReading && n > 1 && countFilledChunks(aligned) <= 1) {
-                        spreadSingleReading(strippedWhole,
-                                romTexts, romTrailingSpaces, isLatinWord, guides, ownWords);
-                    }
+                    populated = valid;
                 }
-                populated = true;
+                if (!populated && isAllKanaSlots(ownWords)) {
+                    populated = fillKanaGaps(strippedWhole, guides, allowTransliteration,
+                            romTexts, romTrailingSpaces);
+                }
+                if (!populated && !LocalRomanizer.hasCjkWord(ownWords)) {
+                    // Scripts without a language-specific segmenter only get whole provider tokens
+                    // placed into slots; their boundaries are never guessed from slot counts.
+                    String[] allocated = LocalRomanizer.allocateReading(
+                            strippedWhole, n, guides, false);
+                    boolean any = false;
+                    for (int i = 0; i < n; i++) {
+                        if (isLatinWord[i]) {
+                            romTexts[i] = "";
+                            romTrailingSpaces[i] = false;
+                            continue;
+                        }
+                        String chunk = i < allocated.length && allocated[i] != null ? allocated[i] : "";
+                        boolean space = chunk.endsWith(" ");
+                        chunk = chunk.trim();
+                        if (!chunk.isEmpty() && ((!allowTransliteration && ScriptDetector.containsCjk(chunk))
+                                || chunk.equalsIgnoreCase(ownWords[i]))) {
+                            chunk = "";
+                        }
+                        romTexts[i] = chunk;
+                        romTrailingSpaces[i] = !chunk.isEmpty() && space;
+                        if (!chunk.isEmpty()) any = true;
+                    }
+                    populated = any;
+                }
             } else {
                 // No reading to cut up, so the local one is all there is.
                 boolean anyGuide = false;
@@ -575,6 +548,74 @@ final class LyricsReadingCalc {
         return (anyRoman || anyRuby) ? out : null;
     }
 
+    private static boolean isAllKanaSlots(String[] ownWords) {
+        boolean any = false;
+        for (String own : ownWords) {
+            if (own == null) continue;
+            for (int i = 0; i < own.length(); i++) {
+                char c = own.charAt(i);
+                if (ScriptDetector.isKana(c)) {
+                    any = true;
+                } else if (Character.isLetterOrDigit(c)) {
+                    return false;
+                }
+            }
+        }
+        return any;
+    }
+
+    private static boolean fillKanaGaps(String reading, List<String> guides,
+                                        boolean allowTransliteration,
+                                        String[] romTexts, boolean[] romTrailingSpaces) {
+        int[][] tokens = LocalRomanizer.readingTokens(reading);
+        if (tokens.length == 0) return false;
+        String readingKey = readingKey(reading);
+        int tokenAt = 0;
+        int lastFilled = -1;
+        boolean any = false;
+        for (int i = 0; i < romTexts.length; i++) {
+            String guide = guides != null && i < guides.size() && guides.get(i) != null
+                    ? guides.get(i).trim() : "";
+            String guideKey = readingKey(guide);
+            String chunk = "";
+            boolean trailing = false;
+            if (tokenAt < tokens.length) {
+                String token = reading.substring(tokens[tokenAt][0], tokens[tokenAt][1]);
+                String tokenKey = readingKey(token);
+                if (!guideKey.isEmpty()
+                        && (tokenKey.equals(guideKey) || guideKey.startsWith(tokenKey)
+                        || tokenKey.startsWith(guideKey))) {
+                    chunk = token;
+                    trailing = tokens[tokenAt][1] < reading.length()
+                            && Character.isWhitespace(reading.charAt(tokens[tokenAt][1]));
+                    tokenAt++;
+                }
+            }
+            boolean fromGuide = false;
+            if (chunk.isEmpty() && !guideKey.isEmpty() && !readingKey.contains(guideKey)
+                    && (allowTransliteration || !ScriptDetector.containsCjk(guide))) {
+                chunk = guide;
+                fromGuide = true;
+            }
+            if (!chunk.isEmpty() && chunk.equalsIgnoreCase(romTexts[i])) {
+                chunk = "";
+            }
+            if (chunk.isEmpty()) {
+                romTexts[i] = "";
+                romTrailingSpaces[i] = false;
+                continue;
+            }
+            if (fromGuide && lastFilled >= 0) {
+                romTrailingSpaces[lastFilled] = true;
+            }
+            romTexts[i] = chunk;
+            romTrailingSpaces[i] = trailing;
+            lastFilled = i;
+            any = true;
+        }
+        return any;
+    }
+
     static int countFilledChunks(String[] chunks) {
         int filled = 0;
         for (String chunk : chunks) {
@@ -583,125 +624,6 @@ final class LyricsReadingCalc {
             }
         }
         return filled;
-    }
-
-    /** Spreads a reading the tokenizer couldn't split over its syllables so it can wrap. */
-    static void spreadSingleReading(
-            String reading, String[] romTexts, boolean[] romTrailingSpaces,
-            boolean[] isLatinWord, List<String> guides, String[] ownWords) {
-        final int n = romTexts.length;
-        if (reading.isEmpty() || n < 2) {
-            return;
-        }
-        int readingSlots = 0;
-        for (int i = 0; i < n; i++) {
-            if (!isLatinWord[i] && hasReadableText(ownWords[i])) {
-                readingSlots++;
-            }
-        }
-        if (readingSlots < 2) {
-            return;
-        }
-
-        // Each syllable's own local reading splits the line the way it is said, when known.
-        boolean allGuided = true;
-        for (int i = 0; i < n; i++) {
-            if (isLatinWord[i] || !hasReadableText(ownWords[i])) {
-                continue;
-            }
-            String guide = guides.get(i);
-            if (guide == null || guide.trim().isEmpty() || guide.equalsIgnoreCase(ownWords[i])) {
-                allGuided = false;
-                break;
-            }
-        }
-        if (allGuided) {
-            for (int i = 0; i < n; i++) {
-                romTexts[i] = isLatinWord[i] ? "" : guides.get(i).trim();
-                romTrailingSpaces[i] = false;
-            }
-            return;
-        }
-
-        // Shorter reading = one syllable's, leave where the allocator put it
-        if (reading.codePointCount(0, reading.length()) <= readingSlots) {
-            return;
-        }
-
-        // Split Japanese single-token romaji by moras rather than raw code-point offsets so
-        // syllables never cut mid-consonant (e.g. "Kag" + "irin" or "t" + "ok" + "i").
-        if (JapaneseMoraSplitter.hasJapaneseScript(ownWords)) {
-            spreadJapaneseMoras(reading, readingSlots, romTexts, romTrailingSpaces, isLatinWord, guides, ownWords);
-            return;
-        }
-
-        // Otherwise cut it by how much of the line each syllable is written with.
-        int[] weights = new int[n];
-        int totalWeight = 0;
-        for (int i = 0; i < n; i++) {
-            if (isLatinWord[i] || !hasReadableText(ownWords[i])) {
-                continue;
-            }
-            final int weight = ownWords[i].codePointCount(0, ownWords[i].length());
-            weights[i] = weight;
-            totalWeight += weight;
-        }
-        if (totalWeight <= 0) {
-            return;
-        }
-        final int codePoints = reading.codePointCount(0, reading.length());
-        int previous = 0;
-        int seenWeight = 0;
-        int lastSlot = -1;
-        for (int i = 0; i < n; i++) {
-            if (isLatinWord[i] || weights[i] <= 0) {
-                romTexts[i] = "";
-                romTrailingSpaces[i] = false;
-                continue;
-            }
-            lastSlot = i;
-            seenWeight += weights[i];
-            final int cutCodePoint = Math.min(codePoints,
-                    Math.max(0, Math.round((float) codePoints * seenWeight / totalWeight)));
-            final int cut = reading.offsetByCodePoints(0, cutCodePoint);
-            romTexts[i] = reading.substring(previous, cut).trim();
-            romTrailingSpaces[i] = false;
-            previous = Math.max(previous, cut);
-        }
-        if (lastSlot >= 0 && previous < reading.length()) {
-            romTexts[lastSlot] = (romTexts[lastSlot] + reading.substring(previous)).trim();
-        }
-    }
-
-    private static void spreadJapaneseMoras(
-            String reading,
-            int readingSlots,
-            String[] romTexts,
-            boolean[] romTrailingSpaces,
-            boolean[] isLatinWord,
-            List<String> guides,
-            String[] ownWords) {
-        int[] slotIndices = new int[readingSlots];
-        String[] slotTexts = new String[readingSlots];
-        List<String> slotGuides = new ArrayList<>(readingSlots);
-        int k = 0;
-        for (int i = 0; i < romTexts.length; i++) {
-            if (!isLatinWord[i] && hasReadableText(ownWords[i])) {
-                slotIndices[k] = i;
-                slotTexts[k] = ownWords[i];
-                slotGuides.add(guides != null && i < guides.size() ? guides.get(i) : "");
-                k++;
-            } else {
-                romTexts[i] = "";
-                romTrailingSpaces[i] = false;
-            }
-        }
-        List<String> moras = JapaneseMoraSplitter.partitionMorasToSlots(
-                reading, readingSlots, slotGuides, slotTexts);
-        for (int s = 0; s < readingSlots && s < moras.size(); s++) {
-            romTexts[slotIndices[s]] = moras.get(s) != null ? moras.get(s).trim() : "";
-            romTrailingSpaces[slotIndices[s]] = false;
-        }
     }
 
     /** Normalized so a guide can be matched against a reading without spacing, case or punctuation. */
@@ -759,7 +681,6 @@ final class LyricsReadingCalc {
             String[] ownRuby,
             boolean[] rubyIsOriginal,
             boolean allowTransliteration,
-            boolean hasWholeRoman,
             String[] romTexts,
             boolean[] romTrailingSpaces) {
         if (romanizedLines == null || index >= romanizedLines.size()) {
@@ -772,11 +693,10 @@ final class LyricsReadingCalc {
                 || !wordsMatchSlots(rWords, ownWords, secondaryLine)) {
             return false;
         }
-        if (hasWholeRoman && !allNonLatinWordsHaveReading(
+        if (!allNonLatinWordsHaveReading(
                 rWords, ownWords, isLatinWord, allowTransliteration, secondaryLine)) {
             return false;
         }
-        List<String> fallbackGuides = null;
         boolean anyFilled = false;
         for (int i = 0; i < n; i++) {
             if (isLatinWord[i]) {
@@ -786,20 +706,9 @@ final class LyricsReadingCalc {
             }
             Word rw = rWords.get(i);
             String trimmed = cleanWordRomanization(rw.romaji(), secondaryLine);
-            if (trimmed.isEmpty() || (!allowTransliteration && ScriptDetector.containsCjk(trimmed))
-                    || trimmed.equalsIgnoreCase(ownWords[i])) {
-                if (fallbackGuides == null) {
-                    fallbackGuides = buildSlotGuides(mainText, timings, ownWords, isLatinWord, ownRuby, rubyIsOriginal);
-                }
-                String fallback = (!rubyIsOriginal[i] && i < fallbackGuides.size()) ? fallbackGuides.get(i) : "";
-                romTexts[i] = (!fallback.isEmpty() && (allowTransliteration || !ScriptDetector.containsCjk(fallback))
-                        && !fallback.equalsIgnoreCase(ownWords[i])) ? fallback : "";
-                romTrailingSpaces[i] = !romTexts[i].isEmpty() && (rw.endsWithSpace() || timings.get(i).hasTrailingSpace());
-            } else {
-                String rawRom = rw.romaji() != null ? rw.romaji() : "";
-                romTexts[i] = trimmed;
-                romTrailingSpaces[i] = rawRom.endsWith(" ") || rw.endsWithSpace() || timings.get(i).hasTrailingSpace();
-            }
+            String rawRom = rw.romaji() != null ? rw.romaji() : "";
+            romTexts[i] = trimmed;
+            romTrailingSpaces[i] = rawRom.endsWith(" ") || rw.endsWithSpace() || timings.get(i).hasTrailingSpace();
             if (!romTexts[i].isEmpty()) {
                 anyFilled = true;
             }
@@ -1121,105 +1030,63 @@ final class LyricsReadingCalc {
      */
     @Nullable
     private static List<WordTiming> spreadOverWords(List<Word> words, String effective, boolean averaged) {
-        int[][] tokens = LocalRomanizer.readingTokens(effective);
-        if (tokens.length == 0) {
+        if (words.isEmpty() || effective.isEmpty()) {
             return null;
         }
-        int[][] spread = LocalRomanizer.spreadReading(words, effective);
-        if (spread == null) {
-            return spreadTokensProportionally(words, tokens, averaged);
+        final int n = words.size();
+        String[] ownWords = new String[n];
+        boolean[] isLatinWord = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            String own = words.get(i).text() != null ? words.get(i).text() : "";
+            ownWords[i] = own;
+            isLatinWord[i] = LyricsRomanizer.isPurelyLatinScript(own);
         }
-        List<WordTiming> spans = new ArrayList<>(tokens.length);
-        for (int i = 0; i < words.size(); i++) {
-            Word word = words.get(i);
-            final int from = spread[i][0];
-            final int to = Math.min(spread[i][1], tokens.length);
-            if (to <= from) {
-                continue;
-            }
-            spreadWordWindow(spans, tokens, from, to, word.startMs(),
-                    windowEndFor(words, i, word.endMs()), averaged);
-        }
-        return spans.isEmpty() ? null : spans;
-    }
-
-    /**
-     * Proportional fallback when the romanized token count differs from the spoken word count
-     * (e.g. Arabic clitics like al-/wa- or compound transliterations). Guarantees that every
-     * romanized token receives a monotonic karaoke timing window.
-     */
-    @Nullable
-    private static List<WordTiming> spreadTokensProportionally(
-            List<Word> words, int[][] tokens, boolean averaged) {
-        if (words.isEmpty() || tokens.length == 0) {
+        ReadingAligner.Result aligned = ReadingAligner.align(effective, ownWords, isLatinWord, null);
+        if (aligned == null) {
             return null;
         }
-        List<Integer> spokenIdx = new ArrayList<>(words.size());
-        int totalWeight = 0;
-        for (int i = 0; i < words.size(); i++) {
-            String wText = words.get(i).text();
-            if (hasReadableText(wText)) {
-                spokenIdx.add(i);
-                totalWeight += Math.max(1, spokenWeight(wText));
-            }
-        }
-        if (spokenIdx.isEmpty()) {
-            for (int i = 0; i < words.size(); i++) {
-                spokenIdx.add(i);
-                totalWeight += 1;
-            }
-        }
-        final int M = spokenIdx.size();
-        final int T = tokens.length;
-        List<WordTiming> spans = new ArrayList<>(T);
-
-        if (T >= M) {
-            int remainingTokens = T - M;
-            int remainingWeight = totalWeight;
-            int tokenCursor = 0;
-            for (int k = 0; k < M; k++) {
-                int wordIndex = spokenIdx.get(k);
-                Word word = words.get(wordIndex);
-                int w = Math.max(1, spokenWeight(word.text()));
-                int extra = (k == M - 1 || remainingWeight <= 0)
-                        ? remainingTokens
-                        : Math.min(remainingTokens, Math.round((float) remainingTokens * w / remainingWeight));
-                int countHere = 1 + Math.max(0, extra);
-                remainingTokens -= (countHere - 1);
-                remainingWeight -= w;
-                int from = tokenCursor;
-                int to = (k == M - 1) ? T : Math.min(T, from + countHere);
-                tokenCursor = to;
-                if (to > from) {
-                    spreadWordWindow(spans, tokens, from, to, word.startMs(),
-                            windowEndFor(words, wordIndex, word.endMs()), averaged);
+        List<WordTiming> spans = new ArrayList<>();
+        int cursor = 0;
+        for (int i = 0; i < n; i++) {
+            String own = ownWords[i].trim();
+            String chunk = aligned.chunks()[i] != null ? aligned.chunks()[i].trim() : "";
+            if (isLatinWord[i] || own.isEmpty() || !hasReadableText(own)) {
+                if (chunk.isEmpty()) continue;
+            } else {
+                if (chunk.isEmpty() || chunk.equalsIgnoreCase(own)) {
+                    return null;
                 }
             }
-        } else {
-            for (int t = 0; t < T; t++) {
-                int kStart = (t * M) / T;
-                int kEnd = Math.max(kStart + 1, ((t + 1) * M) / T);
-                int firstWordIdx = spokenIdx.get(Math.min(M - 1, kStart));
-                int lastWordIdx = spokenIdx.get(Math.min(M - 1, kEnd - 1));
-                long startMs = words.get(firstWordIdx).startMs();
-                long endMs = windowEndFor(words, lastWordIdx, words.get(lastWordIdx).endMs());
-                spans.add(new WordTiming(tokens[t][0], tokens[t][1], startMs,
-                        Math.max(endMs, startMs + 1), null, false, null, averaged));
+            int start = cursor;
+            while (start < effective.length() && Character.isWhitespace(effective.charAt(start))) {
+                start++;
+            }
+            if (!effective.startsWith(chunk, start)) {
+                int found = effective.indexOf(chunk, cursor);
+                if (found < 0) return null;
+                start = found;
+            }
+            int end = start + chunk.length();
+            cursor = end;
+            Word word = words.get(i);
+            int[][] subTokens = LocalRomanizer.readingTokens(chunk);
+            long wStart = word.startMs();
+            long wEnd = windowEndFor(words, i, word.endMs());
+            if (subTokens.length > 1 && wStart != LyricsLine.NO_TIME && wEnd > wStart) {
+                int[][] shiftedTokens = new int[subTokens.length][2];
+                for (int st = 0; st < subTokens.length; st++) {
+                    shiftedTokens[st][0] = start + subTokens[st][0];
+                    shiftedTokens[st][1] = start + subTokens[st][1];
+                }
+                spreadWordWindow(spans, shiftedTokens, 0, shiftedTokens.length, wStart, wEnd, averaged);
+            } else if (subTokens.length > 0) {
+                int[][] single = new int[][]{{start, end}};
+                spreadWordWindow(spans, single, 0, 1, wStart, wEnd, averaged);
             }
         }
         return spans.isEmpty() ? null : spans;
     }
 
-    private static int spokenWeight(@Nullable String text) {
-        if (text == null) return 1;
-        int count = 0;
-        for (int i = 0; i < text.length(); i++) {
-            if (Character.isLetterOrDigit(text.charAt(i))) {
-                count++;
-            }
-        }
-        return Math.max(1, count);
-    }
 
     /**
      * Runs to the next word's start: a silence is swept rather than stalled on, and two words

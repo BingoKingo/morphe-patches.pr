@@ -29,6 +29,7 @@ import app.morphe.extension.music.patches.lyrics.romanizers.IcuRomanizer;
 import app.morphe.extension.music.patches.lyrics.romanizers.JapaneseMoraSplitter;
 import app.morphe.extension.music.patches.lyrics.romanizers.KanaRomanizer;
 import app.morphe.extension.music.patches.lyrics.romanizers.LocalRomanizer;
+import app.morphe.extension.music.patches.lyrics.romanizers.ReadingAligner;
 import app.morphe.extension.music.patches.lyrics.romanizers.RimeDictionaryStore;
 import app.morphe.extension.music.patches.lyrics.romanizers.ScriptDetector;
 import app.morphe.extension.music.patches.lyrics.storage.LyricsCache;
@@ -788,28 +789,30 @@ public final class LyricsRomanizer {
 
             globalSyllableIndex += count;
 
-            List<String> alignedChunks = List.of(LocalRomanizer.allocateReading(
-                    fullLineRom, count, romanizedGuides, LocalRomanizer.hasCjkWord(origWords)));
+            String[] alignedChunks = alignWordChunks(fullLineRom, origWords, romanizedGuides);
 
             List<Word> romanizedWords = new ArrayList<>(count);
             StringBuilder lineRomBuilder = new StringBuilder();
 
-            for (int wIdx = 0; wIdx < count; wIdx++) {
-                Word w = origWords.get(wIdx);
-                String rom = (wIdx < alignedChunks.size() && alignedChunks.get(wIdx) != null) ? alignedChunks.get(wIdx) : "";
-                romanizedWords.add(w.withRomaji(rom));
-                if (Utils.isNotEmpty(lineRomBuilder) && lineRomBuilder.charAt(lineRomBuilder.length() - 1) != ' ') {
-                    lineRomBuilder.append(' ');
-                }
-                lineRomBuilder.append(rom);
-                if (w.endsWithSpace()) {
-                    lineRomBuilder.append(' ');
+            if (alignedChunks != null) {
+                for (int wIdx = 0; wIdx < count; wIdx++) {
+                    Word w = origWords.get(wIdx);
+                    String rom = alignedChunks[wIdx] != null ? alignedChunks[wIdx] : "";
+                    romanizedWords.add(w.withRomaji(rom));
+                    if (Utils.isNotEmpty(lineRomBuilder) && lineRomBuilder.charAt(lineRomBuilder.length() - 1) != ' ') {
+                        lineRomBuilder.append(' ');
+                    }
+                    lineRomBuilder.append(rom);
+                    if (w.endsWithSpace()) {
+                        lineRomBuilder.append(' ');
+                    }
                 }
             }
 
             String finalLineRom = !fullLineRom.isEmpty() ? fullLineRom : lineRomBuilder.toString().trim();
 
-            resultLines.add(line.withText(finalLineRom, romanizedWords));
+            resultLines.add(line.withText(finalLineRom,
+                    alignedChunks != null ? romanizedWords : Collections.emptyList()));
         }
 
         return resultLines;
@@ -1354,25 +1357,51 @@ public final class LyricsRomanizer {
                 continue;
             }
             List<Word> origWords = orig.words();
-            List<String> alignedChunks = List.of(LocalRomanizer.allocateReading(
-                    fullRoma, origWords.size(), guidesForWords(origWords, fullRoma),
-                    LocalRomanizer.hasCjkWord(origWords)));
-            boolean allNonLatinCovered = true;
+            String[] alignedChunks = alignWordChunks(fullRoma, origWords,
+                    guidesForWords(origWords, fullRoma));
             List<Word> rWords = new ArrayList<>(origWords.size());
-            for (int w = 0; w < origWords.size(); w++) {
-                Word ow = origWords.get(w);
-                String chunk = (w < alignedChunks.size()) ? alignedChunks.get(w) : "";
-                String owText = ow.text() != null ? ow.text().trim() : "";
-                if (!owText.isEmpty() && hasLetterOrDigit(owText) && !isPurelyLatinScript(owText)
-                        && chunk.trim().isEmpty()) {
-                    allNonLatinCovered = false;
-                    break;
+            if (alignedChunks != null) {
+                for (int w = 0; w < origWords.size(); w++) {
+                    rWords.add(origWords.get(w).withRomaji(alignedChunks[w]));
                 }
-                rWords.add(ow.withRomaji(chunk));
             }
-            out.add(orig.withText(fullRoma, allNonLatinCovered ? rWords : Collections.emptyList()));
+            out.add(orig.withText(fullRoma, alignedChunks != null ? rWords : Collections.emptyList()));
         }
         return out;
+    }
+
+    /**
+     * Strictly aligns a whole-line reading to its written words. A null result keeps the
+     * whole-line reading and invents no per-word boundaries.
+     */
+    @Nullable
+    private static String[] alignWordChunks(String reading, List<Word> words,
+                                            @Nullable List<String> guides) {
+        if (words.isEmpty()) return new String[0];
+        int n = words.size();
+        String[] ownWords = new String[n];
+        boolean[] isLatinWord = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            String text = words.get(i).text() != null ? words.get(i).text() : "";
+            ownWords[i] = text;
+            isLatinWord[i] = isPurelyLatinScript(text);
+        }
+        ReadingAligner.Result aligned = ReadingAligner.align(reading, ownWords, isLatinWord, guides);
+        if (aligned == null) return null;
+        String[] chunks = new String[n];
+        for (int i = 0; i < n; i++) {
+            String own = ownWords[i] != null ? ownWords[i].trim() : "";
+            if (isLatinWord[i] || own.isEmpty() || !hasLetterOrDigit(own)) {
+                chunks[i] = "";
+                continue;
+            }
+            String chunk = aligned.chunks()[i] != null ? aligned.chunks()[i].trim() : "";
+            if (chunk.isEmpty() || chunk.equalsIgnoreCase(own)) {
+                return null;
+            }
+            chunks[i] = chunk;
+        }
+        return chunks;
     }
 
     private static List<LyricsLine> toLines(List<String> texts) {

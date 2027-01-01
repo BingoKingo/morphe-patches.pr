@@ -42,6 +42,7 @@ import app.morphe.extension.music.patches.lyrics.model.LyricsMerge;
 import app.morphe.extension.music.patches.lyrics.model.LyricsPreference;
 import app.morphe.extension.music.patches.lyrics.model.TrackInfo;
 import app.morphe.extension.music.patches.lyrics.model.Word;
+import app.morphe.extension.music.patches.lyrics.romanizers.ReadingAligner;
 import app.morphe.extension.music.patches.lyrics.parsers.LRCParser;
 import app.morphe.extension.music.patches.lyrics.parsers.TTMLParser;
 import app.morphe.extension.music.patches.lyrics.requests.LyricsPlusProvider;
@@ -618,22 +619,96 @@ public final class LyricsCache {
                 continue;
             }
             if (tab < 0) {
-                discard(file);
-                return null;
+                restored.add(orig.withText(lineText, Collections.emptyList()));
+                continue;
             }
             String[] wordRomajis = row.substring(tab + 1).split("␟", -1);
             if (wordRomajis.length != origWords.size()) {
-                discard(file);
-                return null;
+                restored.add(orig.withText(lineText, Collections.emptyList()));
+                continue;
+            }
+            String[] validated = validateWordRomaji(lineText, origWords, wordRomajis);
+            if (validated == null) {
+                restored.add(orig.withText(lineText, Collections.emptyList()));
+                continue;
             }
             List<Word> words = new ArrayList<>(origWords.size());
             for (int w = 0; w < origWords.size(); w++) {
                 Word ow = origWords.get(w);
-                words.add(ow.withRomaji(wordRomajis[w]));
+                words.add(ow.withRomaji(validated[w]));
             }
             restored.add(orig.withText(lineText, words));
         }
         return restored;
+    }
+
+    /**
+     * Re-checks cached per-word boundaries against the raw provider line. Nothing is deleted
+     * or fetched here; an unverifiable split returns null so only the whole-line reading remains.
+     */
+    @Nullable
+    private static String[] validateWordRomaji(String lineText, List<Word> origWords,
+                                               String[] cachedRomaji) {
+        int n = origWords.size();
+        String[] ownWords = new String[n];
+        boolean[] latinWords = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            String text = origWords.get(i).text() != null ? origWords.get(i).text() : "";
+            ownWords[i] = text;
+            latinWords[i] = isLatinCacheText(text);
+        }
+        ReadingAligner.Result aligned = ReadingAligner.align(
+                lineText, ownWords, latinWords, java.util.Arrays.asList(cachedRomaji));
+        if (aligned == null) {
+            aligned = ReadingAligner.align(lineText, ownWords, latinWords, null);
+        }
+        if (aligned == null) {
+            return null;
+        }
+        String[] result = new String[n];
+        for (int i = 0; i < n; i++) {
+            String own = ownWords[i] != null ? ownWords[i].trim() : "";
+            if (latinWords[i] || own.isEmpty() || !hasLetterOrDigitCache(own)) {
+                result[i] = "";
+                continue;
+            }
+            String chunk = aligned.chunks()[i] != null ? aligned.chunks()[i].trim() : "";
+            if (chunk.isEmpty() || chunk.equalsIgnoreCase(own)) {
+                return null;
+            }
+            if (i < cachedRomaji.length && cachedRomaji[i] != null
+                    && cachedRomaji[i].endsWith(" ") && aligned.trailingSpaces()[i]) {
+                chunk = chunk + " ";
+            }
+            result[i] = chunk;
+        }
+        return result;
+    }
+
+    private static boolean isLatinCacheText(@Nullable String text) {
+        if (text == null || text.isEmpty()) return true;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetter(cp)) {
+                Character.UnicodeScript script = Character.UnicodeScript.of(cp);
+                if (script != Character.UnicodeScript.LATIN
+                        && script != Character.UnicodeScript.COMMON
+                        && script != Character.UnicodeScript.INHERITED) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasLetterOrDigitCache(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetterOrDigit(cp)) return true;
+        }
+        return false;
     }
 
     /** Writes word-synced Google romanization lines so replays skip extra network lookups. */

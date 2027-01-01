@@ -37,7 +37,9 @@ import java.util.Map;
 import java.util.Set;
 
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
+import app.morphe.extension.music.patches.lyrics.derive.LyricsRomanizer;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsTuningConfig;
+import app.morphe.extension.music.patches.lyrics.romanizers.ReadingAligner;
 import app.morphe.extension.music.patches.lyrics.romanizers.ScriptDetector;
 import app.morphe.extension.music.patches.lyrics.romanizers.ThaiCharacterCluster;
 import app.morphe.extension.music.settings.Settings;
@@ -1383,6 +1385,32 @@ public final class WordAnimationUtils {
             String mainText) {
         if (alignedSyllables.isEmpty()) return null;
 
+        final String cleanMainText = LyricsTextUtils.stripBidiControls(mainText).trim();
+        final String cleanRomanText = romanizedText != null
+                ? LyricsTextUtils.stripBidiControls(romanizedText).trim() : null;
+        if (cleanRomanText != null && cleanRomanText.equalsIgnoreCase(cleanMainText)) {
+            return null;
+        }
+
+        final int n = alignedSyllables.size();
+        final String[] ownWords = new String[n];
+        final boolean[] latinWords = new boolean[n];
+        final boolean[] readable = new boolean[n];
+        final boolean[] mainTrailing = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            AlignedSyllable syl = alignedSyllables.get(i);
+            int s = Math.max(0, Math.min(syl.startOffset, mainText.length()));
+            int e = Math.max(s, Math.min(syl.endOffset, mainText.length()));
+            String own = LyricsTextUtils.stripBidiControls(mainText.substring(s, e)).trim();
+            ownWords[i] = own;
+            latinWords[i] = LyricsRomanizer.isPurelyLatinScript(own);
+            readable[i] = hasLetterOrDigitInText(own);
+            mainTrailing[i] = syl.syllable.hasTrailingSpace
+                    || (syl.endOffset < mainText.length() && mainText.charAt(syl.endOffset) == ' ');
+        }
+
+        final boolean allowTransliteration = Settings.LYRICS_ALLOW_TRANSLITERATION.get();
+
         List<WordTimestamp> rWords = null;
         if (romanizedWords != null && !romanizedWords.isEmpty()) {
             rWords = new ArrayList<>(romanizedWords.size());
@@ -1395,107 +1423,108 @@ public final class WordAnimationUtils {
             if (rWords.isEmpty()) {
                 rWords = romanizedWords;
             }
-        } else if (romanizedText != null && !romanizedText.trim().isEmpty()) {
-            String[] split = romanizedText.trim().split("\\s+");
-            int sylSize = alignedSyllables.size();
-            if (split.length == sylSize) {
-                rWords = new ArrayList<>(split.length);
-                for (int i = 0; i < split.length; i++) {
-                    WordTimestamp orig = alignedSyllables.get(i).syllable;
-                    rWords.add(new WordTimestamp(
-                            split[i],
-                            orig.startTime,
-                            orig.endTime,
-                            true,
-                            orig.isBackground,
-                            split[i]
-                    ));
+        }
+
+        if (rWords != null && rWords.size() == n) {
+            String[] texts = new String[n];
+            long[] starts = new long[n];
+            long[] ends = new long[n];
+            boolean valid = true;
+            boolean any = false;
+            for (int i = 0; i < n; i++) {
+                WordTimestamp rw = rWords.get(i);
+                starts[i] = rw.startTimeMs();
+                ends[i] = rw.endTimeMs();
+                if (latinWords[i]) {
+                    texts[i] = "";
+                    continue;
                 }
-            } else if (split.length > 0 && sylSize > 0) {
-                rWords = new ArrayList<>(sylSize);
-                if (split.length < sylSize) {
-                    for (int i = 0; i < sylSize; i++) {
-                        WordTimestamp orig = alignedSyllables.get(i).syllable;
-                        int tokStart = (i * split.length) / sylSize;
-                        int tokEnd = ((i + 1) * split.length) / sylSize;
-                        String rom = "";
-                        if (tokEnd > tokStart && tokStart < split.length) {
-                            rom = split[tokStart];
-                        }
-                        rWords.add(new WordTimestamp(
-                                rom,
-                                orig.startTime,
-                                orig.endTime,
-                                !rom.isEmpty(),
-                                orig.isBackground,
-                                rom
-                        ));
+                String chunk = rw.text != null
+                        ? LyricsTextUtils.stripBidiControls(rw.text).trim() : "";
+                if (readable[i]) {
+                    if (chunk.isEmpty() || chunk.equalsIgnoreCase(ownWords[i])
+                            || (!allowTransliteration && ScriptDetector.containsCjk(chunk))) {
+                        valid = false;
+                        break;
                     }
+                }
+                if (!chunk.isEmpty()) {
+                    any = true;
+                    boolean trailing = rw.hasTrailingSpace || mainTrailing[i];
+                    texts[i] = chunk + (trailing ? " " : "");
                 } else {
-                    for (int i = 0; i < sylSize; i++) {
-                        WordTimestamp orig = alignedSyllables.get(i).syllable;
-                        int tokStart = (i * split.length) / sylSize;
-                        int tokEnd = (i == sylSize - 1) ? split.length : (((i + 1) * split.length) / sylSize);
-                        StringBuilder sb = new StringBuilder();
-                        for (int k = tokStart; k < tokEnd && k < split.length; k++) {
-                            if (Utils.isNotEmpty(sb)) sb.append(" ");
-                            sb.append(split[k]);
-                        }
-                        String rom = sb.toString();
-                        rWords.add(new WordTimestamp(
-                                rom,
-                                orig.startTime,
-                                orig.endTime,
-                                !rom.isEmpty(),
-                                orig.isBackground,
-                                rom
-                        ));
-                    }
+                    texts[i] = "";
                 }
+            }
+            if (valid && any) {
+                return finishResolved(texts, starts, ends, cleanMainText);
             }
         }
 
-        if (rWords == null || rWords.isEmpty()) return null;
-
-        String cleanMainText = LyricsTextUtils.stripBidiControls(mainText).trim();
-        String cleanRomanText = (romanizedText != null) ? LyricsTextUtils.stripBidiControls(romanizedText).trim() : null;
-        if (cleanRomanText != null && cleanRomanText.equalsIgnoreCase(cleanMainText)) {
+        if (cleanRomanText == null || cleanRomanText.isEmpty()) {
             return null;
         }
-
-        int n = alignedSyllables.size();
-        String[] sylTextArr = new String[n];
-        long[] sylStartMsArr = new long[n];
-        long[] sylEndMsArr = new long[n];
-        StringBuilder assembledBuilder = new StringBuilder();
-        boolean anyNonBlank = false;
-
+        ReadingAligner.Result aligned = ReadingAligner.align(
+                cleanRomanText, ownWords, latinWords, null);
+        if (aligned == null) {
+            return null;
+        }
+        String[] texts = new String[n];
+        long[] starts = new long[n];
+        long[] ends = new long[n];
+        boolean any = false;
         for (int i = 0; i < n; i++) {
             AlignedSyllable syl = alignedSyllables.get(i);
-            WordTimestamp rw = (i < rWords.size()) ? rWords.get(i) : null;
-            boolean hasMainTrailingSpace = syl.syllable.hasTrailingSpace
-                    || (syl.endOffset < mainText.length() && mainText.charAt(syl.endOffset) == ' ');
-            if (rw != null) {
-                sylStartMsArr[i] = rw.startTimeMs();
-                sylEndMsArr[i] = rw.endTimeMs();
-                sylTextArr[i] = romanizedSyllableText(rw, hasMainTrailingSpace);
-            } else {
-                sylStartMsArr[i] = syl.syllable.startTimeMs();
-                sylEndMsArr[i] = syl.syllable.endTimeMs();
-                sylTextArr[i] = "";
+            starts[i] = syl.syllable.startTimeMs();
+            ends[i] = syl.syllable.endTimeMs();
+            if (latinWords[i]) {
+                texts[i] = "";
+                continue;
             }
-            if (!anyNonBlank && !sylTextArr[i].trim().isEmpty()) {
+            String chunk = aligned.chunks()[i] != null ? aligned.chunks()[i].trim() : "";
+            if (readable[i] && (chunk.isEmpty() || chunk.equalsIgnoreCase(ownWords[i])
+                    || (!allowTransliteration && ScriptDetector.containsCjk(chunk)))) {
+                return null;
+            }
+            if (!chunk.isEmpty()) {
+                any = true;
+                boolean trailing = aligned.trailingSpaces()[i] || mainTrailing[i];
+                texts[i] = chunk + (trailing ? " " : "");
+            } else {
+                texts[i] = "";
+            }
+        }
+        if (!any) return null;
+        return finishResolved(texts, starts, ends, cleanMainText);
+    }
+
+    @Nullable
+    private static ResolvedRomanSyllables finishResolved(
+            String[] texts, long[] starts, long[] ends, String cleanMainText) {
+        StringBuilder assembledBuilder = new StringBuilder();
+        boolean anyNonBlank = false;
+        for (int i = 0; i < texts.length; i++) {
+            if (!anyNonBlank && texts[i] != null && !texts[i].trim().isEmpty()) {
                 anyNonBlank = true;
             }
-            assembledBuilder.append(sylTextArr[i]);
+            if (texts[i] != null) assembledBuilder.append(texts[i]);
         }
-
         if (!anyNonBlank) return null;
         String assembledRoman = LyricsTextUtils.stripBidiControls(assembledBuilder.toString()).trim();
         if (assembledRoman.isEmpty() || assembledRoman.equalsIgnoreCase(cleanMainText)) {
             return null;
         }
-        return new ResolvedRomanSyllables(sylTextArr, sylStartMsArr, sylEndMsArr);
+        return new ResolvedRomanSyllables(texts, starts, ends);
+    }
+
+    private static boolean hasLetterOrDigitInText(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetterOrDigit(cp)) return true;
+        }
+        return false;
     }
 
     public static boolean hasAnyRomanizedSyllables(
