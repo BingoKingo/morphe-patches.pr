@@ -8,6 +8,7 @@
 package app.morphe.extension.music.patches.innertube;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
 import org.junit.BeforeClass;
@@ -49,6 +50,37 @@ public class InternalResponseStoreTest {
         InternalResponseStore.capturePlayerResponse(new byte[]{0x0f});
 
         assertNull(InternalResponseStore.getPlayerResponseBytes("malformed-video"));
+    }
+
+    @Test
+    public void findLyricsBrowseIdFindsMplytEndpoint() {
+        ProtoWriter browseEndpoint = new ProtoWriter().writeString(2, "MPLYtTestVideo");
+        ProtoWriter response = new ProtoWriter().writeMessage(48687626, browseEndpoint);
+
+        assertEquals("MPLYtTestVideo",
+                InternalResponseStore.findLyricsBrowseId(response.toByteArray(), 0));
+    }
+
+    @Test
+    public void findLyricsBrowseIdUsesTrackLyricsPageType() {
+        ProtoWriter config = new ProtoWriter()
+                .writeString(1, "MUSIC_PAGE_TYPE_TRACK_LYRICS");
+        ProtoWriter browseEndpoint = new ProtoWriter()
+                .writeString(2, "other-browse-id")
+                .writeMessage(7, config);
+        ProtoWriter response = new ProtoWriter().writeMessage(48687626, browseEndpoint);
+
+        assertEquals("other-browse-id",
+                InternalResponseStore.findLyricsBrowseId(response.toByteArray(), 0));
+    }
+
+    @Test
+    public void findRawLyricsBrowseIdFindsAsciiToken() {
+        ProtoWriter response = new ProtoWriter()
+                .writeString(1, "prefix MPLYtRawBrowseId-1 suffix");
+
+        assertEquals("MPLYtRawBrowseId-1",
+                InternalResponseStore.findRawLyricsBrowseId(response.toByteArray()));
     }
 
     private static byte[] playerResponseBytes(String videoId) {

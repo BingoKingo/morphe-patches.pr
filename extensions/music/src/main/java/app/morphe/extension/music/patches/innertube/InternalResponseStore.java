@@ -38,6 +38,7 @@ public final class InternalResponseStore {
     private static final int PLAYER_VIDEO_DETAILS = 11;
     private static final int VIDEO_DETAILS_VIDEO_ID = 1;
     private static final String LYRICS_BROWSE_PREFIX = "MPLYt";
+    private static final String LYRICS_PAGE_TYPE = "MUSIC_PAGE_TYPE_TRACK_LYRICS";
 
     private static final Map<String, byte[]> playerResponses =
             Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
@@ -270,13 +271,27 @@ public final class InternalResponseStore {
         if (response == null) return null;
         try {
             String browseId = findLyricsBrowseId(response, 0);
-            if (browseId != null) {
-                lyricsBrowseIds.put(videoId, browseId);
-                Logger.printDebug(() -> "Reusing internal lyrics browse id for " + videoId
-                        + ": " + browseId);
+            final boolean rawFallback;
+            if (browseId == null) {
+                browseId = findRawLyricsBrowseId(response);
+                rawFallback = browseId != null;
             } else {
+                rawFallback = false;
+            }
+            if (browseId != null) {
+                final String foundBrowseId = browseId;
+                lyricsBrowseIds.put(videoId, foundBrowseId);
+                Logger.printDebug(() -> (rawFallback
+                        ? "Reusing raw internal lyrics browse id for "
+                        : "Reusing internal lyrics browse id for ")
+                        + videoId + ": " + foundBrowseId);
+            } else {
+                final boolean hasMplyt = indexOfAscii(response, LYRICS_BROWSE_PREFIX) >= 0;
+                final boolean hasPageType = indexOfAscii(response, LYRICS_PAGE_TYPE) >= 0;
                 Logger.printDebug(() -> "No internal lyrics browse id found for " + videoId
-                        + " (watch-next bytes=" + response.length + ")");
+                        + " (watch-next bytes=" + response.length
+                        + ", hasMplyt=" + hasMplyt
+                        + ", hasLyricsPageType=" + hasPageType + ")");
             }
             return browseId;
         } catch (Exception ex) {
@@ -286,7 +301,7 @@ public final class InternalResponseStore {
     }
 
     @Nullable
-    private static String findLyricsBrowseId(byte[] message, int depth) {
+    static String findLyricsBrowseId(byte[] message, int depth) {
         if (depth > MAX_DEPTH) return null;
         List<Field> fields;
         try {
@@ -300,7 +315,11 @@ public final class InternalResponseStore {
             if (field.number == NAVIGATION_BROWSE_ENDPOINT) {
                 try {
                     String browseId = stringField(nested, BROWSE_ENDPOINT_BROWSE_ID);
-                    if (browseId.startsWith(LYRICS_BROWSE_PREFIX)) return browseId;
+                    if (!browseId.isEmpty()
+                            && (browseId.startsWith(LYRICS_BROWSE_PREFIX)
+                            || indexOfAscii(nested, LYRICS_PAGE_TYPE) >= 0)) {
+                        return browseId;
+                    }
                 } catch (Exception ignored) {
                     // Not a navigation endpoint message; keep searching the other fields.
                 }
@@ -314,6 +333,37 @@ public final class InternalResponseStore {
             }
         }
         return null;
+    }
+
+    @Nullable
+    static String findRawLyricsBrowseId(@Nullable byte[] response) {
+        if (response == null) return null;
+        int start = indexOfAscii(response, LYRICS_BROWSE_PREFIX);
+        if (start < 0) return null;
+        int end = start + LYRICS_BROWSE_PREFIX.length();
+        while (end < response.length && end - start < 128) {
+            char c = (char) (response[end] & 0xFF);
+            boolean browseIdChar = (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '-' || c == '_';
+            if (!browseIdChar) break;
+            end++;
+        }
+        if (end == start + LYRICS_BROWSE_PREFIX.length()) return null;
+        return new String(response, start, end - start, StandardCharsets.UTF_8);
+    }
+
+    private static int indexOfAscii(byte[] data, String value) {
+        final int limit = data.length - value.length();
+        for (int i = 0; i <= limit; i++) {
+            int j = 0;
+            while (j < value.length() && data[i + j] == (byte) value.charAt(j)) {
+                j++;
+            }
+            if (j == value.length()) return i;
+        }
+        return -1;
     }
 
     /** Captures the timed-lyrics element buffer seen while the app builds its lyrics panel. */

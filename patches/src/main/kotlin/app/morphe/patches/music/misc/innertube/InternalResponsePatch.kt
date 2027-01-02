@@ -66,29 +66,39 @@ val internalResponsePatch = patch(
             "invoke-static { p1 }, $EXTENSION_CLASS->captureWatchNextResponse(Ljava/lang/Object;)V"
         )
 
-        // Player responses reach the app through several request paths, but all of them parse
-        // the raw bytes with the same protobuf helper. Hook that helper, guarded by the player
-        // response proto type, instead of only the model parse methods used by some paths.
+        // Player responses reach the app through several request paths. Most call the instance
+        // parser directly (or through w), while some model constructors call x. Hook both parser
+        // implementations, guarded by the player response proto type, instead of only w/x.
         val parseHelper = mutableClassDefBy(PROTOBUF_PARSE_HELPER)
-        val parseMethods = parseHelper.methods.filter { method ->
-            AccessFlags.STATIC.isSet(method.accessFlags)
-                    && method.name in setOf("w", "x")
-                    && method.returnType == PROTOBUF_MESSAGE_LITE
-                    && method.parameterTypes.size == 2
-                    && method.parameterTypes[0] == "[B"
-                    && method.parameterTypes[1] == PROTOBUF_MESSAGE_LITE
-        }
-        require(parseMethods.size == 2) {
-            "Expected w/x player response parse methods in $PROTOBUF_PARSE_HELPER, " +
-                    "found ${parseMethods.size}"
+        val parseHooks = listOf(
+            "u" to false,
+            "x" to true,
+        )
+        val parseMethods = parseHooks.map { (name, isStatic) ->
+            val matches = parseHelper.methods.filter { method ->
+                AccessFlags.STATIC.isSet(method.accessFlags) == isStatic
+                        && method.name == name
+                        && method.returnType == PROTOBUF_MESSAGE_LITE
+                        && method.parameterTypes.size == 2
+                        && method.parameterTypes[0] == "[B"
+                        && method.parameterTypes[1] == PROTOBUF_MESSAGE_LITE
+            }
+            require(matches.size == 1) {
+                "Expected one $name player response parse method in $PROTOBUF_PARSE_HELPER, " +
+                        "found ${matches.size}"
+            }
+            matches.single()
         }
         parseMethods.forEach { method ->
+            val isStatic = AccessFlags.STATIC.isSet(method.accessFlags)
+            val bytesRegister = if (isStatic) "p0" else "p1"
+            val defaultRegister = if (isStatic) "p1" else "p2"
             method.addInstructions(
                 0,
                 """
-                    instance-of t0, p1, $PLAYER_RESPONSE_PROTO
+                    instance-of t0, $defaultRegister, $PLAYER_RESPONSE_PROTO
                     if-eqz t0, :skip_capture_player_response
-                    invoke-static { p0 }, $EXTENSION_CLASS->capturePlayerResponse([B)V
+                    invoke-static { $bytesRegister }, $EXTENSION_CLASS->capturePlayerResponse([B)V
                     :skip_capture_player_response
                     nop
                 """

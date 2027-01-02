@@ -57,6 +57,10 @@ public final class LyricsPanelFilter extends Filter {
                               StringFilterGroup matchedGroup,
                               FilterContentType contentType,
                               int contentIndex) {
+        Logger.printDebug(() -> "LyricsPanelFilter matched "
+                + (matchedGroup == comments ? "comments" : "timed lyrics")
+                + ": identifier=" + identifier
+                + ", bufferBytes=" + (buffer == null ? 0 : buffer.length));
         if (matchedGroup == comments) {
             LyricsPanelInstaller.onOtherPanelDetected();
         } else {
