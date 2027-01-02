@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import app.morphe.extension.music.patches.innertube.InternalResponseStore;
+import app.morphe.extension.music.patches.innertube.InternalResponseStore.InternalLyrics;
+import app.morphe.extension.music.patches.innertube.InternalResponseStore.TimedLine;
 import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.LyricsLine;
 import app.morphe.extension.music.patches.lyrics.model.MiniLyricsTimeline;
@@ -226,6 +228,56 @@ public final class YouTubeMusicProvider implements LyricsProvider {
         return lines;
     }
 
+    @Nullable
+    static Lyrics toLyrics(@Nullable InternalLyrics internal) throws Exception {
+        if (internal == null || internal.lines().isEmpty()) return null;
+        JSONArray timedArray = new JSONArray();
+        StringBuilder joined = new StringBuilder();
+        for (TimedLine line : internal.lines()) {
+            JSONObject entry = new JSONObject();
+            entry.put("lyricLine", line.text());
+            if (joined.length() > 0) joined.append('\n');
+            joined.append(line.text());
+            if (line.startMs() >= 0 && line.endMs() >= line.startMs()) {
+                JSONObject cueRange = new JSONObject();
+                cueRange.put("startTimeMilliseconds", String.valueOf(line.startMs()));
+                cueRange.put("endTimeMilliseconds", String.valueOf(line.endMs()));
+                entry.put("cueRange", cueRange);
+            }
+            timedArray.put(entry);
+        }
+        List<LyricsLine> lines = parseTimedLyrics(timedArray);
+        String viaProvider = internal.sourceMessage() == null
+                ? null
+                : parseSourceProvider(internal.sourceMessage());
+        String sourceTag = viaProvider != null
+                ? DISPLAY_NAME + " (via " + viaProvider + ")"
+                : DISPLAY_NAME;
+        if (lines.isEmpty()) {
+            return isInstrumentalText(joined.toString()) ? Lyrics.INSTRUMENTAL : null;
+        }
+        boolean hasTimestamp = false;
+        for (LyricsLine line : lines) {
+            if (line.startTimeMs() != LyricsLine.NO_TIME) {
+                hasTimestamp = true;
+                break;
+            }
+        }
+        if (hasTimestamp) {
+            return new Lyrics(lines, sourceTag, true, null, null, null,
+                    null, timedArray.toString(), "ytm.json", null);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(lines.get(i).text());
+        }
+        String plainText = sb.toString();
+        return new Lyrics(LyricsRequests.parsePlainTextLines(plainText),
+                sourceTag, false, null, null, null,
+                null, plainText, "txt", null);
+    }
+
     static long parseTimestamp(@Nullable JSONObject cueRange, String key) {
         if (cueRange == null) {
             return LyricsLine.NO_TIME;
@@ -295,6 +347,12 @@ public final class YouTubeMusicProvider implements LyricsProvider {
             // The lookup started before an authoritative video id was bound. Throw so
             // LyricsManager does not cache this attempt as "no lyrics" for the track.
             throw new IOException("YTMusic lyrics lookup requires a video ID");
+        }
+
+        Lyrics internalLyrics = toLyrics(InternalResponseStore.getInternalLyrics(videoId));
+        if (internalLyrics != null) {
+            Logger.printDebug(() -> "YTMusic using internal lyrics for " + videoId);
+            return FetchResult.of(internalLyrics);
         }
 
         String browseId = InternalResponseStore.getLyricsBrowseId(videoId);

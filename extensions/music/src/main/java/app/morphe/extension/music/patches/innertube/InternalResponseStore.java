@@ -10,7 +10,9 @@ package app.morphe.extension.music.patches.innertube;
 import androidx.annotation.Nullable;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,12 +60,33 @@ public final class InternalResponseStore {
                     return size() > MAX_ENTRIES;
                 }
             });
+    private static final Map<String, byte[]> lyricsElementBuffers =
+            Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, byte[]> eldest) {
+                    return size() > MAX_ENTRIES;
+                }
+            });
+    private static final Map<String, InternalLyrics> internalLyricsCache =
+            Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, InternalLyrics> eldest) {
+                    return size() > MAX_ENTRIES;
+                }
+            });
 
     public record CaptionTrackData(String baseUrl, String languageCode, String vssId,
                                    String kind, boolean isTranslatable) {
     }
 
     public record CaptionsData(List<CaptionTrackData> tracks) {
+    }
+
+    public record TimedLine(String text, long startMs, long endMs) {
+    }
+
+    public record InternalLyrics(List<TimedLine> lines, boolean synced,
+                                 @Nullable String sourceMessage) {
     }
 
     private record Field(int number, int wireType, int start, int valueStart, int end, long varint) {
@@ -105,6 +128,7 @@ public final class InternalResponseStore {
             if (videoId.isEmpty()) return;
             watchNextResponses.put(videoId, bytes);
             lyricsBrowseIds.remove(videoId);
+            internalLyricsCache.remove(videoId);
             Logger.printDebug(() -> "Internal watch-next response captured for " + videoId
                     + " (" + bytes.length + " bytes)");
         } catch (Exception ex) {
@@ -211,18 +235,213 @@ public final class InternalResponseStore {
     @Nullable
     private static String findLyricsBrowseId(byte[] message, int depth) {
         if (depth > MAX_DEPTH) return null;
-        for (Field field : parse(message)) {
+        List<Field> fields;
+        try {
+            fields = parse(message);
+        } catch (Exception ex) {
+            return null;
+        }
+        for (Field field : fields) {
             if (!field.isMessage()) continue;
-            if (field.number == NAVIGATION_BROWSE_ENDPOINT) {
-                byte[] endpoint = value(message, field);
-                String browseId = stringField(endpoint, BROWSE_ENDPOINT_BROWSE_ID);
-                if (browseId.startsWith(LYRICS_BROWSE_PREFIX)) return browseId;
-            }
             byte[] nested = value(message, field);
-            String found = findLyricsBrowseId(nested, depth + 1);
-            if (found != null) return found;
+            if (field.number == NAVIGATION_BROWSE_ENDPOINT) {
+                try {
+                    String browseId = stringField(nested, BROWSE_ENDPOINT_BROWSE_ID);
+                    if (browseId.startsWith(LYRICS_BROWSE_PREFIX)) return browseId;
+                } catch (Exception ignored) {
+                    // Not a navigation endpoint message; keep searching the other fields.
+                }
+            }
+            try {
+                String found = findLyricsBrowseId(nested, depth + 1);
+                if (found != null) return found;
+            } catch (Exception ignored) {
+                // Plain strings and other non-message fields land here; they must not abort
+                // the search for the lyrics tab deeper in the response.
+            }
         }
         return null;
+    }
+
+    /** Captures the timed-lyrics element buffer seen while the app builds its lyrics panel. */
+    public static void captureLyricsElement(@Nullable String videoId, @Nullable byte[] buffer) {
+        if (videoId == null || videoId.isEmpty() || buffer == null || buffer.length == 0) return;
+        try {
+            lyricsElementBuffers.put(videoId, Arrays.copyOf(buffer, buffer.length));
+            internalLyricsCache.remove(videoId);
+            Logger.printDebug(() -> "Internal lyrics element captured for " + videoId
+                    + " (" + buffer.length + " bytes)");
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "Could not capture internal lyrics element", ex);
+        }
+    }
+
+    @Nullable
+    public static InternalLyrics getInternalLyrics(@Nullable String videoId) {
+        if (videoId == null || videoId.isEmpty()) return null;
+        InternalLyrics cached = internalLyricsCache.get(videoId);
+        if (cached != null) return cached;
+        InternalLyrics result = findTimedLyrics(lyricsElementBuffers.get(videoId));
+        if (result == null) {
+            result = findTimedLyrics(getWatchNextResponseBytes(videoId));
+        }
+        if (result != null && !result.lines().isEmpty()) {
+            final InternalLyrics found = result;
+            internalLyricsCache.put(videoId, found);
+            Logger.printDebug(() -> "Reusing internal lyrics for " + videoId
+                    + ": lines=" + found.lines().size() + " synced=" + found.synced());
+        }
+        return result;
+    }
+
+    private record Node(byte[] bytes, int depth) {
+    }
+
+    @Nullable
+    private static InternalLyrics findTimedLyrics(@Nullable byte[] root) {
+        if (root == null || root.length == 0) return null;
+        ArrayDeque<Node> queue = new ArrayDeque<>();
+        queue.add(new Node(root, 0));
+        InternalLyrics best = null;
+        int bestScore = -1;
+        int visited = 0;
+        while (!queue.isEmpty() && visited++ < 10000) {
+            Node node = queue.removeFirst();
+            List<Field> fields = tryParse(node.bytes());
+            if (fields == null) continue;
+            String source = sourceMessage(node.bytes(), fields);
+            Map<Integer, List<byte[]>> groups = new LinkedHashMap<>();
+            for (Field field : fields) {
+                if (!field.isMessage()) continue;
+                byte[] child = value(node.bytes(), field);
+                groups.computeIfAbsent(field.number, ignored -> new ArrayList<>()).add(child);
+                if (node.depth() < MAX_DEPTH && child.length >= 2) {
+                    queue.addLast(new Node(child, node.depth() + 1));
+                }
+            }
+            for (List<byte[]> entries : groups.values()) {
+                if (entries.size() < 3) continue;
+                InternalLyrics candidate = parseTimedGroup(entries, source, true);
+                if (candidate == null && source != null) {
+                    candidate = parseTimedGroup(entries, source, false);
+                }
+                if (candidate == null) continue;
+                int score = candidate.lines().size() * 10 + (candidate.synced() ? 5 : 0);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = candidate;
+                }
+            }
+        }
+        return best;
+    }
+
+    @Nullable
+    private static InternalLyrics parseTimedGroup(List<byte[]> entries, @Nullable String source,
+                                                  boolean requireCue) {
+        List<TimedLine> lines = new ArrayList<>(entries.size());
+        long lastStart = -1;
+        boolean allCued = true;
+        for (byte[] entry : entries) {
+            List<Field> fields = tryParse(entry);
+            if (fields == null) return null;
+            String text = null;
+            long[] cue = null;
+            for (Field field : fields) {
+                if (!field.isMessage()) continue;
+                byte[] child = value(entry, field);
+                String printable = asPrintableText(child);
+                if (printable != null && text == null) {
+                    text = printable;
+                    continue;
+                }
+                long[] parsedCue = parseCue(child);
+                if (parsedCue != null && cue == null) cue = parsedCue;
+            }
+            if (text == null) return null;
+            String trimmed = text.trim();
+            if (trimmed.isEmpty() || trimmed.length() > 500) return null;
+            long start = -1;
+            long end = -1;
+            if (cue != null) {
+                start = cue[0];
+                end = cue[1];
+                if (start < 0 || end < start || end - start > 600_000 || start < lastStart) {
+                    return null;
+                }
+                lastStart = start;
+            } else {
+                if (requireCue) return null;
+                allCued = false;
+            }
+            lines.add(new TimedLine(trimmed, start, end));
+        }
+        if (lines.size() < 3) return null;
+        return new InternalLyrics(List.copyOf(lines), requireCue && allCued, source);
+    }
+
+    @Nullable
+    private static long[] parseCue(byte[] bytes) {
+        List<Field> fields = tryParse(bytes);
+        if (fields == null) return null;
+        List<Long> varints = new ArrayList<>(2);
+        List<Long> numbers = new ArrayList<>(2);
+        for (Field field : fields) {
+            if (field.wireType == 0) {
+                varints.add(field.varint);
+            } else if (field.isMessage()) {
+                String text = asPrintableText(value(bytes, field));
+                if (text != null) {
+                    try {
+                        numbers.add(Long.parseLong(text.trim()));
+                    } catch (NumberFormatException ignored) {
+                        // Not a numeric cue bound.
+                    }
+                }
+            }
+        }
+        List<Long> values = varints.size() >= 2 ? varints : numbers;
+        if (values.size() < 2) return null;
+        long start = values.get(0);
+        long end = values.get(1);
+        if (start < 0 || end < start || end - start > 600_000) return null;
+        return new long[]{start, end};
+    }
+
+    @Nullable
+    private static String sourceMessage(byte[] message, List<Field> fields) {
+        for (Field field : fields) {
+            if (!field.isMessage()) continue;
+            String text = asPrintableText(value(message, field));
+            if (text != null && text.trim().startsWith("Source:")) {
+                return text.trim();
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static String asPrintableText(byte[] bytes) {
+        if (bytes.length == 0 || bytes.length > 8192) return null;
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        if (text.indexOf('\uFFFD') >= 0) return null;
+        boolean hasLetterOrDigit = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c < 0x20 && c != '\n' && c != '\r' && c != '\t') return null;
+            if (Character.isLetterOrDigit(c)) hasLetterOrDigit = true;
+        }
+        return hasLetterOrDigit ? text : null;
+    }
+
+    @Nullable
+    private static List<Field> tryParse(byte[] data) {
+        if (data == null) return null;
+        try {
+            return parse(data);
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private static String watchNextVideoId(byte[] response) {

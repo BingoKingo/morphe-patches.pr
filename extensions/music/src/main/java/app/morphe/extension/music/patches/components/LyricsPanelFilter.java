@@ -7,7 +7,10 @@
 
 package app.morphe.extension.music.patches.components;
 
+import app.morphe.extension.music.patches.innertube.InternalResponseStore;
 import app.morphe.extension.music.patches.lyrics.ui.LyricsPanelInstaller;
+import app.morphe.extension.music.shared.VideoInformation;
+import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.patches.components.BufferAsciiStrings;
 import app.morphe.extension.shared.patches.components.ContextInterface;
 import app.morphe.extension.shared.patches.components.Filter;
@@ -57,6 +60,14 @@ public final class LyricsPanelFilter extends Filter {
         if (matchedGroup == comments) {
             LyricsPanelInstaller.onOtherPanelDetected();
         } else {
+            try {
+                String videoId = VideoInformation.getVideoId();
+                if (videoId != null && !videoId.isEmpty() && buffer != null) {
+                    InternalResponseStore.captureLyricsElement(videoId, buffer);
+                }
+            } catch (Exception ex) {
+                Logger.printException(() -> "LyricsPanelFilter capture failure", ex);
+            }
             LyricsPanelInstaller.onLyricsPanelDetected();
         }
         return false;

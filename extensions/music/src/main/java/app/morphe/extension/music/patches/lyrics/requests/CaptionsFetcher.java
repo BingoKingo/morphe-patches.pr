@@ -201,13 +201,31 @@ public final class CaptionsFetcher {
 
     @Nullable
     private static CaptionListResult findCaptionList(String videoId) {
+        boolean noCookiesConfigured =
+                normalizeCookies(Settings.LYRICS_CAPTION_COOKIES.get()).isEmpty();
+        CaptionListResult cached;
+        boolean cachedFresh;
         synchronized (captionListCache) {
             Long cachedAt = captionListCacheTimes.get(videoId);
-            CaptionListResult cached = captionListCache.get(videoId);
-            if (cached != null && cachedAt != null
-                    && System.currentTimeMillis() - cachedAt < CAPTION_LIST_CACHE_MS) {
+            cached = captionListCache.get(videoId);
+            cachedFresh = cached != null && cachedAt != null
+                    && System.currentTimeMillis() - cachedAt < CAPTION_LIST_CACHE_MS;
+            if (cachedFresh && (!noCookiesConfigured || cached.internal())) {
                 return cached;
             }
+        }
+        // With no configured cookies, a captured internal response should replace a cached
+        // anonymous result from before the app's player response was captured.
+        if (noCookiesConfigured) {
+            CaptionListResult internal = findInternalCaptionList(videoId);
+            if (isUsableCaptionList(internal)) {
+                synchronized (captionListCache) {
+                    captionListCache.put(videoId, internal);
+                    captionListCacheTimes.put(videoId, System.currentTimeMillis());
+                }
+                return internal;
+            }
+            if (cachedFresh) return cached;
         }
         CaptionListResult result = findCaptionListUncached(videoId);
         if (result != null && result.errorReason() == null) {
@@ -289,7 +307,7 @@ public final class CaptionsFetcher {
             Logger.printDebug(() -> "Reusing internal player captions for " + videoId
                     + ": tracks=" + tracks.size());
             return new CaptionListResult(true, tracks, poToken, null,
-                    sourceLangCode, null, null);
+                    sourceLangCode, null, null, true);
         } catch (Exception ex) {
             Logger.printDebug(() -> "Could not read internal captions for " + videoId, ex);
             return null;
@@ -303,14 +321,14 @@ public final class CaptionsFetcher {
         String errorReason = extractPlayabilityError(json);
         if (errorReason != null) {
             return new CaptionListResult(false, new ArrayList<>(), null, innertubeTrack,
-                    null, videoLangCode, errorReason);
+                    null, videoLangCode, errorReason, false);
         }
 
         String poToken = resolvePoToken(videoId, json);
         final int tracksIdx = json.indexOf("\"captionTracks\":[");
         if (tracksIdx < 0) {
             return new CaptionListResult(false, new ArrayList<>(), poToken, innertubeTrack,
-                    null, videoLangCode, null);
+                    null, videoLangCode, null, false);
         }
         List<CaptionTrack> tracks = extractCaptionTracks(json, tracksIdx);
         Set<String> translationLangs = extractTranslationLanguages(json);
@@ -320,7 +338,7 @@ public final class CaptionsFetcher {
                 microLang, audioTracksLang, translationLangs);
 
         return new CaptionListResult(true, tracks, poToken, innertubeTrack,
-                sourceLangCode, videoLangCode, null);
+                sourceLangCode, videoLangCode, null, false);
     }
 
     @Nullable
@@ -1171,6 +1189,6 @@ public final class CaptionsFetcher {
                                      @Nullable String poToken, @Nullable TrackInfo innertubeTrack,
                                      @Nullable String sourceLangCode,
                                      @Nullable String videoLangCode,
-                                     @Nullable String errorReason) {
+                                     @Nullable String errorReason, boolean internal) {
     }
 }

@@ -91,7 +91,10 @@ public final class ReplacementQueueDisplay {
                     if (bytes == null) bytes = PlaylistTagsPatch.serialize(source);
                     if (bytes != null) {
                         byte[] rendered = render(bytes, selection.renderer());
-                        if (rendered != bytes) display = item.patch_parseQueueRenderer(rendered);
+                        if (rendered != bytes) {
+                            Object parsed = item.patch_parseQueueRenderer(rendered);
+                            if (parsed != null) display = parsed;
+                        }
                     }
                 }
             }

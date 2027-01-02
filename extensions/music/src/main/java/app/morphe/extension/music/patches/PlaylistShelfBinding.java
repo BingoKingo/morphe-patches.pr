@@ -74,11 +74,13 @@ public final class PlaylistShelfBinding {
         final Entry entry;
         boolean manualEnabled;
         long manualVersion = -1;
+        boolean initialized;
         Object rendered;
 
         State(Item original, Entry entry) {
             this.original = original;
             this.entry = entry;
+            this.rendered = original;
         }
     }
 
@@ -137,7 +139,9 @@ public final class PlaylistShelfBinding {
             if (state == null) return row;
 
             final long manualVersion = manualEnabled ? ReplacementMappings.version : -1;
-            if (state.manualEnabled != manualEnabled
+            if (!state.initialized
+                    || state.rendered == null
+                    || state.manualEnabled != manualEnabled
                     || state.manualVersion != manualVersion) {
                 final Selection selection = manualEnabled
                         ? ReplacementMappings.selection(state.entry.video())
@@ -155,7 +159,9 @@ public final class PlaylistShelfBinding {
                 state.rendered = rendered;
                 state.manualEnabled = manualEnabled;
                 state.manualVersion = manualVersion;
+                state.initialized = true;
             }
+            if (state.rendered == null) return row;
             if (state.rendered == item) return row;
             return row instanceof Wrapper wrapper ? wrapper.patch_wrapShelf(state.rendered) : state.rendered;
         } catch (Exception ex) {
@@ -172,7 +178,7 @@ public final class PlaylistShelfBinding {
         for (int i = 0, size = rows.size(); i < size; i++) {
             Object original = rows.get(i);
             Object rendered = prepare(original, playlist);
-            if (rendered != original) rows.set(i, rendered);
+            if (rendered != null && rendered != original) rows.set(i, rendered);
         }
         return rows;
     }
@@ -205,7 +211,7 @@ public final class PlaylistShelfBinding {
             State state = state(item, playlist);
             if (state == null || source != null && !source.equals(state.entry.video())) continue;
             Object rendered = prepare(old, playlist);
-            if (rendered == old) continue;
+            if (rendered == null || rendered == old) continue;
             // Compare by identity, as duplicate tracks are equal.
             for (int j = 0; j < sources.size(); j++) {
                 if (sources.get(j) == old) sources.set(j, rendered);
