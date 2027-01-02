@@ -85,12 +85,15 @@ public final class CaptionsFetcher {
      */
     private static CaptionsOutcome fetch(boolean includeAsr, @Nullable String videoId) {
         if (videoId == null || videoId.isEmpty()) {
+            Logger.printDebug(() -> "Captions lookup requested without a video id");
             return CaptionsOutcome.ALLOW_PROVIDERS;
         }
 
         try {
             CaptionListResult captions = findCaptionList(videoId);
             if (captions == null) {
+                Logger.printDebug(() -> "No caption list found for " + videoId
+                        + ", allowing other providers");
                 return CaptionsOutcome.ALLOW_PROVIDERS;
             }
 
@@ -211,6 +214,8 @@ public final class CaptionsFetcher {
             cachedFresh = cached != null && cachedAt != null
                     && System.currentTimeMillis() - cachedAt < CAPTION_LIST_CACHE_MS;
             if (cachedFresh && (!noCookiesConfigured || cached.internal())) {
+                Logger.printDebug(() -> "Using cached caption list for " + videoId
+                        + ": internal=" + cached.internal() + ", tracks=" + cached.tracks().size());
                 return cached;
             }
         }
@@ -223,9 +228,15 @@ public final class CaptionsFetcher {
                     captionListCache.put(videoId, internal);
                     captionListCacheTimes.put(videoId, System.currentTimeMillis());
                 }
+                Logger.printDebug(() -> "Using internal caption list for " + videoId
+                        + ": tracks=" + internal.tracks().size());
                 return internal;
             }
-            if (cachedFresh) return cached;
+            if (cachedFresh) {
+                Logger.printDebug(() -> "Internal captions unavailable for " + videoId
+                        + ", using cached caption list: tracks=" + cached.tracks().size());
+                return cached;
+            }
         }
         CaptionListResult result = findCaptionListUncached(videoId);
         if (result != null && result.errorReason() == null) {
@@ -245,6 +256,8 @@ public final class CaptionsFetcher {
             if (json != null) {
                 CaptionListResult direct = parseCaptionList(json, videoId);
                 if (isUsableCaptionList(direct)) {
+                    Logger.printDebug(() -> "Using cookied caption list for " + videoId
+                            + ": tracks=" + direct.tracks().size());
                     return direct;
                 }
             }
@@ -256,6 +269,8 @@ public final class CaptionsFetcher {
         if (isUsableCaptionList(internal)) {
             return internal;
         }
+        Logger.printDebug(() -> "No usable internal captions for " + videoId
+                + ", trying anonymous player request");
 
         String json = fetchInnertubePlayer(videoId, null);
         if (json != null) {
@@ -266,6 +281,7 @@ public final class CaptionsFetcher {
             }
             if (internal == null) return noCookie;
         }
+        Logger.printDebug(() -> "No usable caption list found for " + videoId);
         return internal;
     }
 
@@ -277,6 +293,7 @@ public final class CaptionsFetcher {
     private static CaptionListResult findInternalCaptionList(String videoId) {
         InternalResponseStore.CaptionsData data = InternalResponseStore.getCaptions(videoId);
         if (data == null || data.tracks().isEmpty()) {
+            Logger.printDebug(() -> "Internal captions unavailable for " + videoId);
             return null;
         }
         try {
@@ -300,7 +317,11 @@ public final class CaptionsFetcher {
                 tracks.add(new CaptionTrack(baseUrl, langCode, vssId, isAsr,
                         track.isTranslatable(), isTranslation, hasTlang, name));
             }
-            if (tracks.isEmpty()) return null;
+            if (tracks.isEmpty()) {
+                Logger.printDebug(() -> "Internal captions had no usable tracks for " + videoId
+                        + ": tracks=" + data.tracks().size());
+                return null;
+            }
             String poToken = resolvePoToken(videoId, null);
             String sourceLangCode = determineSourceLanguage(tracks, null, null, null,
                     Collections.emptySet());
@@ -1129,13 +1150,17 @@ public final class CaptionsFetcher {
         @Override
         @Nullable
         public FetchResult fetch(TrackInfo track, RequestContext context) {
-            CaptionsOutcome outcome = CaptionsFetcher.fetch(false, context.videoId());
+            String videoId = context.videoId();
+            CaptionsOutcome outcome = CaptionsFetcher.fetch(false, videoId);
 
             if (outcome.errorReason != null) {
+                Logger.printDebug(() -> "Captions provider returned an error for " + videoId
+                        + ": " + outcome.errorReason);
                 return null;
             }
 
             if (outcome.lyrics == null || outcome.lyrics.isEmpty()) {
+                Logger.printDebug(() -> "Captions provider has no lyrics for " + videoId);
                 return null;
             }
 
@@ -1171,14 +1196,21 @@ public final class CaptionsFetcher {
 
         @Override
         public List<Lyrics.ScoredLyrics> fetchCandidates(TrackInfo track, RequestContext context) {
-            CaptionsOutcome outcome = CaptionsFetcher.fetch(true, context.videoId());
+            String videoId = context.videoId();
+            CaptionsOutcome outcome = CaptionsFetcher.fetch(true, videoId);
             List<Lyrics.ScoredLyrics> candidates = new ArrayList<>(2);
-            if (outcome.errorReason == null) {
+            if (outcome.errorReason != null) {
+                Logger.printDebug(() -> "Captions candidates returned an error for " + videoId
+                        + ": " + outcome.errorReason);
+            } else {
                 if (outcome.lyrics != null && !outcome.lyrics.isEmpty()) {
                     candidates.add(scored(outcome.lyrics, track));
                 }
                 if (outcome.asrLyrics != null && !outcome.asrLyrics.isEmpty()) {
                     candidates.add(scored(outcome.asrLyrics, track));
+                }
+                if (candidates.isEmpty()) {
+                    Logger.printDebug(() -> "Captions provider has no candidates for " + videoId);
                 }
             }
             return candidates;

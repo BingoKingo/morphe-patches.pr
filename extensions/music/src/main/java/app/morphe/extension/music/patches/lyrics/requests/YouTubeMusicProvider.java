@@ -89,6 +89,7 @@ public final class YouTubeMusicProvider implements LyricsProvider {
                 return JsonUtils.findString(browseEndpoint, "browseId");
             }
         }
+        Logger.printDebug(() -> "YTMusic /next response has no lyrics tab");
         return null;
     }
 
@@ -230,7 +231,11 @@ public final class YouTubeMusicProvider implements LyricsProvider {
 
     @Nullable
     static Lyrics toLyrics(@Nullable InternalLyrics internal) throws Exception {
-        if (internal == null || internal.lines().isEmpty()) return null;
+        if (internal == null) return null;
+        if (internal.lines().isEmpty()) {
+            Logger.printDebug(() -> "YTMusic internal lyrics produced no lines");
+            return null;
+        }
         JSONArray timedArray = new JSONArray();
         StringBuilder joined = new StringBuilder();
         for (TimedLine line : internal.lines()) {
@@ -254,7 +259,11 @@ public final class YouTubeMusicProvider implements LyricsProvider {
                 ? DISPLAY_NAME + " (via " + viaProvider + ")"
                 : DISPLAY_NAME;
         if (lines.isEmpty()) {
-            return isInstrumentalText(joined.toString()) ? Lyrics.INSTRUMENTAL : null;
+            if (isInstrumentalText(joined.toString())) {
+                return Lyrics.INSTRUMENTAL;
+            }
+            Logger.printDebug(() -> "YTMusic internal lyrics parsed to no lines");
+            return null;
         }
         boolean hasTimestamp = false;
         for (LyricsLine line : lines) {
@@ -349,19 +358,26 @@ public final class YouTubeMusicProvider implements LyricsProvider {
             throw new IOException("YTMusic lyrics lookup requires a video ID");
         }
 
+        Logger.printDebug(() -> "YTMusic lyrics lookup for " + videoId);
         Lyrics internalLyrics = toLyrics(InternalResponseStore.getInternalLyrics(videoId));
         if (internalLyrics != null) {
             Logger.printDebug(() -> "YTMusic using internal lyrics for " + videoId);
             return FetchResult.of(internalLyrics);
         }
+        Logger.printDebug(() -> "YTMusic has no internal timed lyrics for " + videoId
+                + ", trying lyrics browse id");
 
         String browseId = InternalResponseStore.getLyricsBrowseId(videoId);
         if (browseId != null) {
-            Logger.printDebug(() -> "YTMusic using internal watch-next lyrics tab for " + videoId);
+            final String internalBrowseId = browseId;
+            Logger.printDebug(() -> "YTMusic using internal watch-next lyrics tab for " + videoId
+                    + ": " + internalBrowseId);
         } else {
+            Logger.printDebug(() -> "YTMusic fetching lyrics browse id over network for " + videoId);
             browseId = fetchLyricsBrowseId(videoId);
         }
         if (browseId == null) {
+            Logger.printDebug(() -> "YTMusic could not resolve lyrics browse id for " + videoId);
             return null;
         }
 

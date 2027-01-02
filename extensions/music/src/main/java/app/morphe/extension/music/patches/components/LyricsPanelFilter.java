@@ -62,9 +62,7 @@ public final class LyricsPanelFilter extends Filter {
         } else {
             try {
                 String videoId = VideoInformation.getVideoId();
-                if (videoId != null && !videoId.isEmpty() && buffer != null) {
-                    InternalResponseStore.captureLyricsElement(videoId, buffer);
-                }
+                InternalResponseStore.captureLyricsElement(videoId, buffer);
             } catch (Exception ex) {
                 Logger.printException(() -> "LyricsPanelFilter capture failure", ex);
             }

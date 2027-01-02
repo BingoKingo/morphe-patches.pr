@@ -106,10 +106,17 @@ public final class InternalResponseStore {
 
     /** Injection point for raw player response bytes parsed by the app. */
     public static void capturePlayerResponse(@Nullable byte[] response) {
-        if (response == null || response.length == 0) return;
+        if (response == null || response.length == 0) {
+            Logger.printDebug(() -> "Ignored empty internal player response");
+            return;
+        }
         try {
             String videoId = playerVideoId(response);
-            if (videoId.isEmpty()) return;
+            if (videoId.isEmpty()) {
+                Logger.printDebug(() -> "Internal player response has no video id ("
+                        + response.length + " bytes)");
+                return;
+            }
             playerResponses.put(videoId, response);
             Logger.printDebug(() -> "Internal player response captured for " + videoId
                     + " (" + response.length + " bytes)");
@@ -120,12 +127,22 @@ public final class InternalResponseStore {
 
     /** Injection point for the WatchNextResponse before the app builds its model. */
     public static void captureWatchNextResponse(@Nullable Object response) {
-        if (response == null) return;
+        if (response == null) {
+            Logger.printDebug(() -> "Ignored null internal watch-next response");
+            return;
+        }
         try {
             byte[] bytes = serializeMessage(response);
-            if (bytes == null || bytes.length == 0) return;
+            if (bytes == null || bytes.length == 0) {
+                Logger.printDebug(() -> "Ignored empty internal watch-next response");
+                return;
+            }
             String videoId = watchNextVideoId(bytes);
-            if (videoId.isEmpty()) return;
+            if (videoId.isEmpty()) {
+                Logger.printDebug(() -> "Internal watch-next response has no video id ("
+                        + bytes.length + " bytes)");
+                return;
+            }
             watchNextResponses.put(videoId, bytes);
             lyricsBrowseIds.remove(videoId);
             internalLyricsCache.remove(videoId);
@@ -138,14 +155,28 @@ public final class InternalResponseStore {
 
     @Nullable
     public static byte[] getPlayerResponseBytes(@Nullable String videoId) {
-        if (videoId == null || videoId.isEmpty()) return null;
-        return playerResponses.get(videoId);
+        if (videoId == null || videoId.isEmpty()) {
+            Logger.printDebug(() -> "Internal player response requested without a video id");
+            return null;
+        }
+        byte[] response = playerResponses.get(videoId);
+        if (response == null) {
+            Logger.printDebug(() -> "No internal player response cached for " + videoId);
+        }
+        return response;
     }
 
     @Nullable
     public static byte[] getWatchNextResponseBytes(@Nullable String videoId) {
-        if (videoId == null || videoId.isEmpty()) return null;
-        return watchNextResponses.get(videoId);
+        if (videoId == null || videoId.isEmpty()) {
+            Logger.printDebug(() -> "Internal watch-next response requested without a video id");
+            return null;
+        }
+        byte[] response = watchNextResponses.get(videoId);
+        if (response == null) {
+            Logger.printDebug(() -> "No internal watch-next response cached for " + videoId);
+        }
+        return response;
     }
 
     @Nullable
@@ -157,13 +188,19 @@ public final class InternalResponseStore {
             app.morphe.extension.shared.innertube.PlayerResponseOuterClass.PlayerResponse player =
                     app.morphe.extension.shared.innertube.PlayerResponseOuterClass.PlayerResponse
                             .parseFrom(response);
-            if (!player.hasVideoDetails()) return null;
+            if (!player.hasVideoDetails()) {
+                Logger.printDebug(() -> "Internal player response has no video details for " + videoId);
+                return null;
+            }
             app.morphe.extension.shared.innertube.PlayerResponseOuterClass.VideoDetails details =
                     player.getVideoDetails();
             String title = details.getTitle();
             String author = details.getOwnerChannelName();
             String description = details.getShortDescription();
-            if (title == null || title.isEmpty()) return null;
+            if (title == null || title.isEmpty()) {
+                Logger.printDebug(() -> "Internal player response has no title for " + videoId);
+                return null;
+            }
             if (title.equals(localizedTitle)) {
                 Logger.printDebug(() -> "Internal title matches displayed title for " + videoId);
                 return null;
@@ -189,10 +226,16 @@ public final class InternalResponseStore {
             app.morphe.extension.shared.innertube.PlayerResponseOuterClass.PlayerResponse player =
                     app.morphe.extension.shared.innertube.PlayerResponseOuterClass.PlayerResponse
                             .parseFrom(response);
-            if (!player.hasCaptions()) return null;
+            if (!player.hasCaptions()) {
+                Logger.printDebug(() -> "Internal player response has no captions for " + videoId);
+                return null;
+            }
             List<app.morphe.extension.shared.innertube.PlayerResponseOuterClass.CaptionTrack> tracks =
                     player.getCaptions().getPlayerCaptionsTracklistRenderer().getCaptionTracksList();
-            if (tracks.isEmpty()) return null;
+            if (tracks.isEmpty()) {
+                Logger.printDebug(() -> "Internal player response has empty caption tracks for " + videoId);
+                return null;
+            }
             List<CaptionTrackData> result = new ArrayList<>(tracks.size());
             for (app.morphe.extension.shared.innertube.PlayerResponseOuterClass.CaptionTrack track : tracks) {
                 String baseUrl = track.getBaseUrl();
@@ -201,7 +244,11 @@ public final class InternalResponseStore {
                         track.getVssId(), track.getKind(),
                         !track.hasIsTranslatable() || track.getIsTranslatable()));
             }
-            if (result.isEmpty()) return null;
+            if (result.isEmpty()) {
+                Logger.printDebug(() -> "Internal captions have no usable base URLs for " + videoId
+                        + ": tracks=" + tracks.size());
+                return null;
+            }
             Logger.printDebug(() -> "Reusing internal captions for " + videoId
                     + ": tracks=" + result.size());
             return new CaptionsData(result);
@@ -213,7 +260,10 @@ public final class InternalResponseStore {
 
     @Nullable
     public static String getLyricsBrowseId(@Nullable String videoId) {
-        if (videoId == null || videoId.isEmpty()) return null;
+        if (videoId == null || videoId.isEmpty()) {
+            Logger.printDebug(() -> "Internal lyrics browse id requested without a video id");
+            return null;
+        }
         String cached = lyricsBrowseIds.get(videoId);
         if (cached != null) return cached;
         byte[] response = getWatchNextResponseBytes(videoId);
@@ -224,6 +274,9 @@ public final class InternalResponseStore {
                 lyricsBrowseIds.put(videoId, browseId);
                 Logger.printDebug(() -> "Reusing internal lyrics browse id for " + videoId
                         + ": " + browseId);
+            } else {
+                Logger.printDebug(() -> "No internal lyrics browse id found for " + videoId
+                        + " (watch-next bytes=" + response.length + ")");
             }
             return browseId;
         } catch (Exception ex) {
@@ -265,7 +318,11 @@ public final class InternalResponseStore {
 
     /** Captures the timed-lyrics element buffer seen while the app builds its lyrics panel. */
     public static void captureLyricsElement(@Nullable String videoId, @Nullable byte[] buffer) {
-        if (videoId == null || videoId.isEmpty() || buffer == null || buffer.length == 0) return;
+        if (videoId == null || videoId.isEmpty() || buffer == null || buffer.length == 0) {
+            Logger.printDebug(() -> "Ignored internal lyrics element capture: videoId=" + videoId
+                    + ", bufferBytes=" + (buffer == null ? 0 : buffer.length));
+            return;
+        }
         try {
             lyricsElementBuffers.put(videoId, Arrays.copyOf(buffer, buffer.length));
             internalLyricsCache.remove(videoId);
@@ -278,18 +335,30 @@ public final class InternalResponseStore {
 
     @Nullable
     public static InternalLyrics getInternalLyrics(@Nullable String videoId) {
-        if (videoId == null || videoId.isEmpty()) return null;
+        if (videoId == null || videoId.isEmpty()) {
+            Logger.printDebug(() -> "Internal timed lyrics requested without a video id");
+            return null;
+        }
         InternalLyrics cached = internalLyricsCache.get(videoId);
         if (cached != null) return cached;
-        InternalLyrics result = findTimedLyrics(lyricsElementBuffers.get(videoId));
+        byte[] element = lyricsElementBuffers.get(videoId);
+        InternalLyrics result = findTimedLyrics(element);
+        byte[] watchNext = null;
         if (result == null) {
-            result = findTimedLyrics(getWatchNextResponseBytes(videoId));
+            watchNext = getWatchNextResponseBytes(videoId);
+            result = findTimedLyrics(watchNext);
         }
         if (result != null && !result.lines().isEmpty()) {
             final InternalLyrics found = result;
             internalLyricsCache.put(videoId, found);
             Logger.printDebug(() -> "Reusing internal lyrics for " + videoId
                     + ": lines=" + found.lines().size() + " synced=" + found.synced());
+        } else {
+            final int elementBytes = element == null ? 0 : element.length;
+            final int watchNextBytes = watchNext == null ? 0 : watchNext.length;
+            Logger.printDebug(() -> "No internal timed lyrics for " + videoId
+                    + " (elementBytes=" + elementBytes
+                    + ", watchNextBytes=" + watchNextBytes + ")");
         }
         return result;
     }
@@ -458,6 +527,8 @@ public final class InternalResponseStore {
             return app.morphe.extension.shared.innertube.PlayerResponseOuterClass.PlayerResponse
                     .parseFrom(response).getVideoDetails().getVideoId();
         } catch (Exception ex) {
+            Logger.printDebug(() -> "Could not parse internal player response video id "
+                    + "with generated proto", ex);
             return "";
         }
     }
