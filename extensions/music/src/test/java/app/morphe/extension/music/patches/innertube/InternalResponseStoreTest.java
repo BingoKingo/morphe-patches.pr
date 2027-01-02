@@ -11,6 +11,9 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
+import java.lang.reflect.Field;
+import java.util.Map;
+
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -81,6 +84,41 @@ public class InternalResponseStoreTest {
 
         assertEquals("MPLYtRawBrowseId-1",
                 InternalResponseStore.findRawLyricsBrowseId(response.toByteArray()));
+    }
+
+    @Test
+    public void captureWatchNextResponseKeepsRicherResponse() {
+        String videoId = "internal-store-watch-next-rich";
+        byte[] rich = watchNextBytes(videoId, 2000);
+        byte[] small = watchNextBytes(videoId, 10);
+
+        InternalResponseStore.captureWatchNextResponseBytes(rich);
+        InternalResponseStore.captureWatchNextResponseBytes(small);
+
+        assertArrayEquals(rich, InternalResponseStore.getWatchNextResponseBytes(videoId));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void captureLyricsElementKeepsLargestBuffer() throws Exception {
+        String videoId = "internal-store-lyrics-largest";
+        byte[] large = new byte[]{1, 2, 3};
+
+        InternalResponseStore.captureLyricsElement(videoId, large);
+        InternalResponseStore.captureLyricsElement(videoId, new byte[]{9});
+
+        Field field = InternalResponseStore.class.getDeclaredField("lyricsElementBuffers");
+        field.setAccessible(true);
+        Map<String, byte[]> buffers = (Map<String, byte[]>) field.get(null);
+        assertArrayEquals(large, buffers.get(videoId));
+    }
+
+    private static byte[] watchNextBytes(String videoId, int padding) {
+        ProtoWriter endpoint = new ProtoWriter().writeString(1, videoId);
+        ProtoWriter current = new ProtoWriter().writeMessage(48687757, endpoint);
+        ProtoWriter response = new ProtoWriter().writeMessage(9, current);
+        response.writeString(100, "x".repeat(padding));
+        return response.toByteArray();
     }
 
     private static byte[] playerResponseBytes(String videoId) {

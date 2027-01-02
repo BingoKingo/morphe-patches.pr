@@ -65,6 +65,25 @@ val internalResponsePatch = patch(
             """
         )
 
+        val playerToByteArray = generateSequence(classDefBy(PLAYER_RESPONSE_PROTO)) { classDef ->
+            classDef.superclass?.let { classDefByOrNull(it) }
+        }.flatMap { it.methods }.first { method ->
+            method.name == "toByteArray" && method.parameterTypes.isEmpty()
+                    && method.returnType == "[B"
+        }
+        val serializePlayerResponseMethod = mutableClassDefBy(EXTENSION_CLASS).methods.first {
+            it.name == "serializePlayerResponse" && it.parameterTypes.size == 1
+        }
+        serializePlayerResponseMethod.addInstructions(
+            0,
+            """
+                check-cast p0, $PLAYER_RESPONSE_PROTO
+                invoke-virtual { p0 }, ${playerToByteArray.definingClass}->toByteArray()[B
+                move-result-object p0
+                return-object p0
+            """
+        )
+
         WatchNextResponseModelConstructorFingerprint.method.addInstruction(
             0,
             "invoke-static { p1 }, $EXTENSION_CLASS->captureWatchNextResponse(Ljava/lang/Object;)V"
@@ -151,6 +170,19 @@ val internalResponsePatch = patch(
                 0,
                 """
                     invoke-static { p0 }, $EXTENSION_CLASS->capturePlayerResponse([B)V
+                """
+            )
+        }
+
+        playerResponseModel.methods.filter { method ->
+            method.name == "<init>"
+                    && method.parameterTypes.isNotEmpty()
+                    && method.parameterTypes[0].toString() == PLAYER_RESPONSE_PROTO
+        }.forEach { method ->
+            method.addInstructions(
+                0,
+                """
+                    invoke-static { p1 }, $EXTENSION_CLASS->capturePlayerResponseObject(Ljava/lang/Object;)V
                 """
             )
         }

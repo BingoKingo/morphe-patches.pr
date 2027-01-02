@@ -105,8 +105,31 @@ public final class InternalResponseStore {
         return null;
     }
 
+    /** Filled by the patch with the PlayerResponse serialization of the app's proto class. */
+    @Nullable
+    public static byte[] serializePlayerResponse(@Nullable Object message) {
+        return null;
+    }
+
     /** Injection point for raw player response bytes parsed by the app. */
     public static void capturePlayerResponse(@Nullable byte[] response) {
+        storePlayerResponse(response);
+    }
+
+    /** Injection point for a player response proto held by the app's player response model. */
+    public static void capturePlayerResponseObject(@Nullable Object response) {
+        if (response == null) {
+            Logger.printDebug(() -> "Ignored null internal player response object");
+            return;
+        }
+        try {
+            storePlayerResponse(serializePlayerResponse(response));
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "Could not serialize internal player response", ex);
+        }
+    }
+
+    private static void storePlayerResponse(@Nullable byte[] response) {
         if (response == null || response.length == 0) {
             Logger.printDebug(() -> "Ignored empty internal player response");
             return;
@@ -118,6 +141,8 @@ public final class InternalResponseStore {
                         + response.length + " bytes)");
                 return;
             }
+            byte[] existing = playerResponses.get(videoId);
+            if (existing != null && Arrays.equals(existing, response)) return;
             playerResponses.put(videoId, response);
             Logger.printDebug(() -> "Internal player response captured for " + videoId
                     + " (" + response.length + " bytes)");
@@ -133,16 +158,36 @@ public final class InternalResponseStore {
             return;
         }
         try {
-            byte[] bytes = serializeMessage(response);
-            if (bytes == null || bytes.length == 0) {
-                Logger.printDebug(() -> "Ignored empty internal watch-next response");
-                return;
-            }
+            captureWatchNextResponseBytes(serializeMessage(response));
+        } catch (Exception ex) {
+            Logger.printDebug(() -> "Could not capture internal watch-next response", ex);
+        }
+    }
+
+    static void captureWatchNextResponseBytes(@Nullable byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            Logger.printDebug(() -> "Ignored empty internal watch-next response");
+            return;
+        }
+        try {
             String videoId = watchNextVideoId(bytes);
             if (videoId.isEmpty()) {
                 Logger.printDebug(() -> "Internal watch-next response has no video id ("
                         + bytes.length + " bytes)");
                 return;
+            }
+            byte[] existing = watchNextResponses.get(videoId);
+            if (existing != null) {
+                if (Arrays.equals(existing, bytes)) return;
+                boolean existingHasLyrics = hasLyricsIndicators(existing);
+                boolean newHasLyrics = hasLyricsIndicators(bytes);
+                if (!newHasLyrics
+                        && (existingHasLyrics || existing.length > bytes.length * 2)) {
+                    Logger.printDebug(() -> "Keeping richer internal watch-next response for "
+                            + videoId + " (existing=" + existing.length
+                            + ", incoming=" + bytes.length + ")");
+                    return;
+                }
             }
             watchNextResponses.put(videoId, bytes);
             lyricsBrowseIds.remove(videoId);
@@ -354,6 +399,11 @@ public final class InternalResponseStore {
         return new String(response, start, end - start, StandardCharsets.UTF_8);
     }
 
+    private static boolean hasLyricsIndicators(byte[] response) {
+        return indexOfAscii(response, LYRICS_BROWSE_PREFIX) >= 0
+                || indexOfAscii(response, LYRICS_PAGE_TYPE) >= 0;
+    }
+
     private static int indexOfAscii(byte[] data, String value) {
         final int limit = data.length - value.length();
         for (int i = 0; i <= limit; i++) {
@@ -374,10 +424,18 @@ public final class InternalResponseStore {
             return;
         }
         try {
-            lyricsElementBuffers.put(videoId, Arrays.copyOf(buffer, buffer.length));
+            byte[] existing = lyricsElementBuffers.get(videoId);
+            if (existing != null && existing.length >= buffer.length) {
+                Logger.printDebug(() -> "Keeping larger internal lyrics element for " + videoId
+                        + " (existing=" + existing.length
+                        + ", incoming=" + buffer.length + ")");
+                return;
+            }
+            byte[] copy = Arrays.copyOf(buffer, buffer.length);
+            lyricsElementBuffers.put(videoId, copy);
             internalLyricsCache.remove(videoId);
             Logger.printDebug(() -> "Internal lyrics element captured for " + videoId
-                    + " (" + buffer.length + " bytes)");
+                    + " (" + copy.length + " bytes)");
         } catch (Exception ex) {
             Logger.printDebug(() -> "Could not capture internal lyrics element", ex);
         }
