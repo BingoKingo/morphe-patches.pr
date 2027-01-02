@@ -16,8 +16,8 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patches.music.misc.album.WatchNextResponseModelConstructorFingerprint
 import app.morphe.patches.music.misc.extension.sharedExtensionPatch
 import app.morphe.patches.music.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
-import app.morphe.patches.shared.VideoStreamingDataConstructorFingerprint
 import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -109,37 +109,42 @@ val internalResponsePatch = patch(
             )
         }
 
-        // The player response model also parses cached bytes directly in a method where R8
-        // inlined the instance parser, bypassing both parse hooks above.
-        val streamingDataModel = mutableClassDefBy(
-            VideoStreamingDataConstructorFingerprint.method.definingClass
-        )
-        val modelParsers = streamingDataModel.methods.filter { method ->
-            AccessFlags.STATIC.isSet(method.accessFlags)
-                    && method.returnType == "Lwvb;"
-                    && method.parameterTypes.size == 2
-                    && method.parameterTypes[0] == "[B"
-                    && method.parameterTypes[1] == "J"
-                    && method.implementation?.instructions?.any { instruction ->
-                        instruction is ReferenceInstruction
-                                && (instruction.reference as? FieldReference)?.let { reference ->
-                            reference.definingClass == PLAYER_RESPONSE_PROTO
-                                    && reference.name == "a"
-                        } == true
-                    } == true
-        }
-        val inlinedModelParsers = modelParsers.filterNot { method ->
-            method.implementation!!.instructions.any { instruction ->
+        fun referencesField(method: Method, definingClass: String, name: String): Boolean =
+            method.implementation?.instructions?.any { instruction ->
+                instruction is ReferenceInstruction
+                        && (instruction.reference as? FieldReference)?.let { reference ->
+                    reference.definingClass == definingClass && reference.name == name
+                } == true
+            } == true
+
+        fun referencesMethod(method: Method, definingClass: String, name: String): Boolean =
+            method.implementation?.instructions?.any { instruction ->
                 instruction is ReferenceInstruction
                         && (instruction.reference as? MethodReference)?.let { reference ->
-                    reference.definingClass == PROTOBUF_PARSE_HELPER
-                            && reference.name == "w"
+                    reference.definingClass == definingClass && reference.name == name
                 } == true
+            } == true
+
+        fun isPlayerResponseModelParser(method: Method): Boolean =
+            AccessFlags.STATIC.isSet(method.accessFlags)
+                    && method.parameterTypes.size == 2
+                    && method.parameterTypes[0].toString() == "[B"
+                    && method.parameterTypes[1].toString() == "J"
+                    && referencesField(method, PLAYER_RESPONSE_PROTO, "a")
+
+        val playerResponseModel = mutableClassDefBy { classDef ->
+            classDef.methods.any { method ->
+                isPlayerResponseModelParser(method)
+                        && referencesField(method, PROTOBUF_PARSE_HELPER, "f")
             }
+        }
+        val inlinedModelParsers = playerResponseModel.methods.filter { method ->
+            isPlayerResponseModelParser(method)
+                    && !referencesMethod(method, PROTOBUF_PARSE_HELPER, "w")
         }
         require(inlinedModelParsers.isNotEmpty()) {
             "Expected a cached player response model parser in " +
-                    "${streamingDataModel.type}, found ${inlinedModelParsers.size}"
+                    "${playerResponseModel.type}, found ${inlinedModelParsers.size}"
         }
         inlinedModelParsers.forEach { method ->
             method.addInstructions(
