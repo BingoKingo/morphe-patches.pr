@@ -9,6 +9,8 @@ package app.morphe.extension.assistant.captions;
 
 import android.os.ParcelFileDescriptor;
 
+import java.util.List;
+
 /**
  * Speech recognizer that makes captions. All methods must be called on the main thread,
  * and all callbacks run on it. After {@link #close()} no callback is called.
@@ -36,6 +38,14 @@ public interface CaptionEngine {
         void onPartial(String text);
 
         void onFinal(String text);
+
+        /**
+         * Final text with per-word start offsets when the engine provides them. The default
+         * delegates to {@link #onFinal(String)}; engines with word timing override it.
+         */
+        default void onFinalWords(String text, List<CaptionWord> words) {
+            onFinal(text);
+        }
 
         void onDone();
 

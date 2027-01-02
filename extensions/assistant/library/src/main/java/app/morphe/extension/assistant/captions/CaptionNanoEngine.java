@@ -17,12 +17,15 @@ import androidx.annotation.Nullable;
 import com.google.mlkit.genai.common.DownloadStatus;
 import com.google.mlkit.genai.common.FeatureStatus;
 import com.google.mlkit.genai.common.audio.AudioSource;
+import com.google.mlkit.genai.speechrecognition.RecognitionOptions;
 import com.google.mlkit.genai.speechrecognition.SpeechRecognition;
 import com.google.mlkit.genai.speechrecognition.SpeechRecognizer;
 import com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions;
 import com.google.mlkit.genai.speechrecognition.SpeechRecognizerRequest;
 import com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
@@ -295,6 +298,9 @@ final class CaptionNanoEngine implements CaptionEngine {
                 SpeechRecognizerRequest.Builder requestBuilder = new SpeechRecognizerRequest.Builder();
                 requestBuilder.setAudioSource(
                         AudioSource.fromPfd(audioReadFd, AudioSource.Mode.STREAMING));
+                RecognitionOptions.Builder optionsBuilder = new RecognitionOptions.Builder();
+                optionsBuilder.setEnableWordTiming(true);
+                requestBuilder.setRecognitionOptions(optionsBuilder.build());
                 request = requestBuilder.build();
             } catch (Throwable t) {
                 Logger.printDebug(() -> "CaptionNanoEngine build request failed: " + t);
@@ -325,7 +331,16 @@ final class CaptionNanoEngine implements CaptionEngine {
                         }
                     } else if (response instanceof SpeechRecognizerResponse.FinalTextResponse fin) {
                         String text = fin.getText();
-                        if (text != null && !text.isEmpty()) {
+                        List<SpeechRecognizerResponse.WordTiming> timings = fin.getWordTimings();
+                        if (timings != null && !timings.isEmpty()) {
+                            List<CaptionWord> words = new ArrayList<>(timings.size());
+                            for (SpeechRecognizerResponse.WordTiming timing : timings) {
+                                words.add(new CaptionWord(timing.getText(),
+                                        timing.getTimestampMs()));
+                            }
+                            postIfRunActive(runId,
+                                    () -> listener.onFinalWords(text, words));
+                        } else if (text != null && !text.isEmpty()) {
                             postIfRunActive(runId, () -> listener.onFinal(text));
                         }
                     } else if (response instanceof SpeechRecognizerResponse.CompletedResponse) {

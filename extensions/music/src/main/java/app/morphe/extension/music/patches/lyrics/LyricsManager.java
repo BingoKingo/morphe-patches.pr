@@ -43,6 +43,8 @@ import java.util.function.Predicate;
 import app.morphe.extension.assistant.LyricsEmbeddingBridge;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsOutputDevice;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsOutputDeviceMonitor;
+import app.morphe.extension.music.patches.lyrics.derive.OfflineTranscription;
+import app.morphe.extension.music.patches.lyrics.derive.QuickLRCClient;
 import app.morphe.extension.music.patches.lyrics.derive.SectionDetector;
 import app.morphe.extension.music.patches.lyrics.model.Lyrics;
 import app.morphe.extension.music.patches.lyrics.model.LyricsBracketSplitter;
@@ -354,7 +356,12 @@ public final class LyricsManager {
         listeners.remove(listener);
     }
 
+    /** @return The URI of the playing track, or null when not known. */
     @Nullable
+    public Uri getCurrentMediaUri() {
+        return currentMediaUri;
+    }
+
     public TrackInfo getCurrentTrack() {
         return currentTrack;
     }
@@ -465,6 +472,17 @@ public final class LyricsManager {
                 listener.onOffsetChanged();
             } catch (Exception ex) {
                 Logger.printException(() -> "Offset listener failure", ex);
+            }
+        }
+    }
+
+    /** Main thread. Notifies observers that a snapshot preset is ready to review. */
+    public void notifySnapshotAligned() {
+        for (Listener listener : new ArrayList<>(listeners)) {
+            try {
+                listener.onSnapshotAligned();
+            } catch (Exception ex) {
+                Logger.printException(() -> "Snapshot listener failure", ex);
             }
         }
     }
@@ -1903,6 +1921,20 @@ public final class LyricsManager {
             }
         }
 
+        // Reuse transcribed lyrics from the normal cache so they survive track changes and
+        // restarts. Local transcription only exists while QuickLRC is on, so its cache does too.
+        if (Settings.LYRICS_LOCAL_TRANSCRIBE_ENABLED.get()
+                && QuickLRCClient.isConfigured()
+                && !LyricsMatch.isInstrumentalTitle(track)) {
+            Lyrics transcribed = OfflineTranscription.loadTranscribed(track, preferenceVideoId);
+            if (transcribed != null && LyricsMatch.isValidLyrics(transcribed, track)) {
+                publishFromLookup(id, transcribed);
+                if (!suppressed) {
+                    return;
+                }
+            }
+        }
+
         if (LyricsMatch.isInstrumentalTitle(track)) {
             publishFromLookup(id, Lyrics.INSTRUMENTAL);
             return;
@@ -3048,6 +3080,10 @@ public final class LyricsManager {
 
         /** Called when the offset of the song or of the audio output changes. */
         default void onOffsetChanged() {
+        }
+
+        /** Called after a fingerprint snapshot produced a preset, so the sheet can be opened. */
+        default void onSnapshotAligned() {
         }
     }
 

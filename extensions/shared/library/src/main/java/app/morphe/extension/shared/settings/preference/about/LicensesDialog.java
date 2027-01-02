@@ -32,18 +32,24 @@ class LicensesDialog extends AboutWebViewDialog {
 
     // Licenses for all software bundled with Morphe MPP Patches, or downloaded by a patch.
     private static final List<License> dependencies = List.of(
+            new License("3D-Speaker", LicenseContent.APACHE_2),
             new License("Android Hidden API Bypass", LicenseContent.APACHE_2),
             new License("AndroidX Annotation", LicenseContent.APACHE_2),
             new License("AndroidX Core", LicenseContent.APACHE_2),
             new License("AndroidX JavaScriptEngine", LicenseContent.APACHE_2),
             new License("Apache Commons Collections", LicenseContent.APACHE_2),
+            new License("Apache Commons Compress", LicenseContent.APACHE_2),
+            new License("Apache Commons IO", LicenseContent.APACHE_2),
+            new License("Apache Commons Lang", LicenseContent.APACHE_2),
             new License("CLDR", List.of(LicenseContent.CLDR_NOTICE, LicenseContent.UNICODE_3)),
+            new License("Cohere Transcribe 2 Nano", LicenseContent.COHERE_TRANSCRIBE_NOTICE),
             new License("Expat", LicenseContent.EXPAT),
             new License("fastfilter_java", LicenseContent.APACHE_2),
             new License("Fluent UI System Icons", LicenseContent.FLUENT_ICONS),
             new License("Fontconfig", LicenseContent.FONTCONFIG),
             new License("FreeType", List.of(LicenseContent.FREETYPE, LicenseContent.FREETYPE_FTL)),
             new License("FriBidi", LicenseContent.LGPL_2_1),
+            new License("GigaAM Multilingual-v2", LicenseContent.GIGAAM_NOTICE),
             new License("Google Material Design icons", LicenseContent.APACHE_2),
             new License("Gson", LicenseContent.APACHE_2),
             new License("HarfBuzz", LicenseContent.HARFBUZZ),
@@ -51,6 +57,7 @@ class LicensesDialog extends AboutWebViewDialog {
             new License("jieba", LicenseContent.JIEBA),
             new License("Kuromoji (IPADIC)",
                     List.of(LicenseContent.KUROMOJI_NOTICE, LicenseContent.APACHE_2)),
+            new License("lars76 Chinese MFA model", LicenseContent.LARS76_MFA_NOTICE),
             new License("libass", LicenseContent.LIBASS),
             new License("libass-android",
                     List.of(LicenseContent.LIBASS_ANDROID, LicenseContent.LIBASS_CMAKE)),
@@ -58,17 +65,30 @@ class LicensesDialog extends AboutWebViewDialog {
             new License("libunibreak", LicenseContent.LIBUNIBREAK),
             new License("LiteRT-LM", LicenseContent.APACHE_2),
             new License("Lucide", LicenseContent.LUCIDE),
+            new License("JNA", LicenseContent.APACHE_2),
             new License("ML Kit", LicenseContent.ML_KIT),
+            new License("Montreal Forced Aligner models", LicenseContent.MFA_MODELS),
             new License("Morphe", List.of(LicenseContent.MORPHE_NOTICE, LicenseContent.GPL_3)),
+            new License("NVIDIA Parakeet TDT 0.6B v3", LicenseContent.PARAKEET_NOTICE),
+            new License("ONNX Runtime", LicenseContent.ONNX_RUNTIME_NOTICE),
             new License("Phosphor Icons", LicenseContent.PHOSPHOR_ICONS),
             new License("pinyin-pro-data", LicenseContent.PINYIN_PRO_DATA),
+            new License("OpenAI Whisper", LicenseContent.WHISPER_NOTICE),
+            new License("pyannote segmentation", LicenseContent.PYANNOTE_NOTICE),
             new License("PyThaiNLP", List.of(LicenseContent.PYTHAINLP_NOTICE, LicenseContent.APACHE_2,
                     LicenseContent.CC0_1_0)),
+            new License("Qwen3-ASR 0.6B", LicenseContent.QWEN3_ASR_NOTICE),
+            new License("SenseVoiceSmall", LicenseContent.SENSE_VOICE_LICENSE),
+            new License("Silero VAD", LicenseContent.SILERO_VAD_NOTICE),
+            new License("Spleeter", LicenseContent.SPLEETER_NOTICE),
             new License("Stopwords ISO", LicenseContent.STOPWORDS_ISO),
             new License("ParaNames and Wikidata Gazetteer", List.of(
                     LicenseContent.PARANAMES, LicenseContent.WIKIDATA_GAZETTEER)),
             new License("Protocol Buffers", LicenseContent.PROTOCOL_BUFFERS),
             new License("QuackJS", LicenseContent.GPL_3),
+            new License("sherpa-onnx", LicenseContent.APACHE_2),
+            new License("TinyASR", List.of(LicenseContent.TINY_ASR_NOTICE, LicenseContent.GPL_3)),
+            new License("UVR vocal separation models", LicenseContent.UVR_MODELS_NOTICE),
             new License("rime-cantonese", LicenseContent.RIME_CANTONESE),
             new License("SudachiDict", List.of(LicenseContent.SUDACHI_NOTICE, LicenseContent.APACHE_2)),
             new License("Tabler Icons", LicenseContent.TABLER_ICONS),
@@ -213,6 +233,15 @@ class LicensesDialog extends AboutWebViewDialog {
          */
         private static LicenseContent mitWithNotes(String header, String notes) {
             return new LicenseContent("MIT License", header + "\n" + MIT_TERMS + "\n" + notes);
+        }
+
+        /**
+         * @param header Project, url and copyright lines that go above the Apache terms.
+         * @param notes What the patches use of the project, goes below the Apache terms.
+         */
+        private static LicenseContent apacheWithNotes(String header, String notes) {
+            return new LicenseContent("Apache License 2.0", header + "\n\n"
+                    + APACHE_2.content() + "\n" + notes);
         }
 
         static final LicenseContent ML_KIT = new LicenseContent("NOTICE", """
@@ -1069,6 +1098,241 @@ class LicensesDialog extends AboutWebViewDialog {
                 END OF TERMS AND CONDITIONS
                 """);
 
+        static final LicenseContent QWEN3_ASR_NOTICE = apacheWithNotes("""
+                Qwen3-ASR-0.6B
+                https://github.com/QwenLM/Qwen3-ASR
+                https://huggingface.co/Qwen/Qwen3-ASR-0.6B
+
+                Copyright 2026 Alibaba Cloud (Qwen Team)
+                """, """
+                The Qwen3-ASR 0.6B int8 model the lyrics patch downloads is the
+                sherpa-onnx ONNX/int8 conversion of the Qwen Team checkpoint.
+                """);
+
+        static final LicenseContent COHERE_TRANSCRIBE_NOTICE = apacheWithNotes("""
+                Cohere Transcribe 2 Nano
+                https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
+
+                Copyright (c) Cohere and Cohere Labs
+                """, """
+                The Cohere Transcribe 2.0 Nano int8 model the lyrics patch downloads
+                is the sherpa-onnx ONNX/int8 conversion of Cohere's open weights.
+                """);
+
+        static final LicenseContent TINY_ASR_NOTICE = new LicenseContent("NOTICE", """
+                TinyASR
+                https://huggingface.co/TelegramMessenger/TinyASR
+                https://github.com/dkaraush/tinyasr
+
+                The per-language Zipformer and Zapformer int8 models the lyrics patch
+                downloads are sherpa-onnx ONNX exports of Telegram's TinyASR
+                checkpoints (revision 7a22af6ecb5b28aab96afb92be6b528b079a4d7d).
+
+                Upstream relicensed TinyASR to Apache License 2.0 on 2026-12-29, and
+                the sherpa-onnx release notes and package README declare Apache 2.0.
+                However, the pinned archives still carry the pre-relicensing GNU GPL
+                version 3 LICENSE file, so the GPLv3 text follows this notice.
+                """);
+
+        static final LicenseContent SILERO_VAD_NOTICE = mitWithNotes("""
+                Silero VAD
+                https://github.com/snakers4/silero-vad
+
+                Copyright (c) 2020-present Silero Team
+                """, """
+                The silero_vad.onnx model the lyrics patch downloads for line-level
+                timestamps is Silero VAD v4, exported to ONNX by sherpa-onnx.
+                """);
+
+        static final LicenseContent SPLEETER_NOTICE = mitWithNotes("""
+                Spleeter
+                https://github.com/deezer/spleeter
+
+                Copyright (c) 2019-present, Deezer SA.
+                """, """
+                The Spleeter 2-stems fp16 vocal separation model the lyrics patch
+                downloads is Deezer's pretrained 2-stem model in the sherpa-onnx
+                ONNX/fp16 conversion. The JOSS paper states that Spleeter's source
+                code and pretrained models are distributed under the MIT license.
+                """);
+
+        static final LicenseContent ONNX_RUNTIME_NOTICE = mitWithNotes("""
+                ONNX Runtime
+                https://github.com/microsoft/onnxruntime
+
+                Copyright (c) Microsoft Corporation
+                """, """
+                libonnxruntime.so is part of the on-demand sherpa-onnx Android AAR
+                installed by the lyrics patch.
+                """);
+
+        static final LicenseContent GIGAAM_NOTICE = mitWithNotes("""
+                GigaAM Multilingual-v2
+                https://github.com/salute-developers/GigaAM
+                https://huggingface.co/ai-sage/GigaAM-Multilingual-v2
+
+                Copyright (c) 2026 Giga (SaluteDevices)
+                """, """
+                The GigaAM Multilingual-v2 speech model the lyrics patch downloads
+                is a community sherpa-onnx export of Giga's MIT-licensed weights.
+                """);
+
+        static final LicenseContent PARAKEET_NOTICE = new LicenseContent("Creative Commons Attribution 4.0", """
+                NVIDIA Parakeet TDT 0.6B v3
+                https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+
+                Copyright (c) NVIDIA
+
+                Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+                https://creativecommons.org/licenses/by/4.0/legalcode
+
+                The Parakeet TDT 0.6B v3 int8 model the lyrics patch downloads is
+                NVIDIA's weights in the sherpa-onnx ONNX/int8 conversion. NVIDIA does
+                not endorse this package.
+                """);
+
+        static final LicenseContent LARS76_MFA_NOTICE = mitWithNotes("""
+                lars76 forced-alignment-chinese
+                https://github.com/lars76/forced-alignment-chinese
+
+                Copyright (c) 2024 Lars Nieradzik
+                """, """
+                The zh-large-pinyin Mandarin forced-alignment model the lyrics patch
+                downloads is the large_pinyin GMM-HMM acoustic model of this project,
+                repackaged by sherpa-onnx with a generated pronunciation lexicon.
+                """);
+
+        static final LicenseContent SENSE_VOICE_LICENSE = new LicenseContent(
+                "FunASR Model License v1.1 and SenseVoiceSmall clarification", """
+                SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group
+                https://huggingface.co/FunAudioLLM/SenseVoiceSmall
+                https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md
+
+                The SenseVoiceSmall int8 model the lyrics patch downloads is the
+                2024-07-17 sherpa-onnx ONNX/int8 conversion of the official
+                SenseVoiceSmall weights. The model name SenseVoiceSmall is retained.
+
+                Commercial use is permitted under the FunASR Model Open Source
+                License Agreement v1.1 and the official SenseVoiceSmall
+                clarification:
+                https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md
+                Under §2.2, the source and authors must be
+                attributed and the model name retained. The clarification confirms
+                that §3 is a responsibility and risk disclaimer rather than a
+                non-commercial restriction, and that original or converted weights
+                may be distributed, including ONNX and INT8.
+
+                FunASR Model Open Source License Agreement
+
+                Version: 1.1
+                Terms revised on 2024-11-20. This date does not set an expiration date for the license.
+
+                Copyright (C) 2023 Alibaba Group. All rights reserved.
+
+                Thank you for choosing the FunASR open-source model. The FunASR open-source model includes a range of free and open industrial models for you to use, modify, share, and learn from.
+
+                To ensure better community collaboration, we have established the following agreement, and we hope you will read and comply with its terms.
+                Definitions
+
+                In this agreement, [FunASR Software] refers to FunASR open-source model weights and their derivatives, including finetuned models; [You] refers to individuals or organizations using, modifying, sharing, and learning from [FunASR Software].
+
+                2 License and Restrictions
+
+                2.1 License
+
+                You are free to use, copy, modify, and share [FunASR Software] under the terms of this agreement.
+
+                2.2 Restrictions
+
+                When using, copying, modifying, and sharing [FunASR Software], you must attribute the source and author information and retain relevant model names in [FunASR Software].
+
+                3 Responsibility and Risk
+
+                [FunASR Software] is provided for reference and learning purposes only, and Alibaba Group assumes no responsibility for any direct or indirect losses resulting from your use or modification of [FunASR Software]. You should assume all risks associated with using and modifying [FunASR Software].
+
+                4 Community Conduct Guidelines
+
+                4.1 Encouraged Behavior
+
+                The community welcomes developers and users to engage in discussions about [FunASR Software]. Participants are encouraged to interact in a friendly, polite, and respectful manner to foster constructive discussion and collaboration.
+
+                4.2 Prohibited Behavior
+
+                Individual or organizational users shall not engage in unjustified denigration, malicious smearing, or baseless insults against [FunASR Software]. Such behavior is considered a violation of the spirit of community cooperation. If a user is found to be engaging in the prohibited behavior mentioned above, it will be considered an automatic forfeiture of all licenses under this agreement.
+
+                5 Termination
+
+                If you violate any terms of this agreement, your license will automatically terminate, and you must cease using, copying, modifying, and sharing [FunASR Software].
+
+                6 Revisions
+
+                This agreement may be updated and revised occasionally. The revised agreement will be published in the official repository of [FunASR Software] and will take effect automatically. Continuing to use, copy, modify, and share [FunASR Software] indicates your acceptance of the revised agreement.
+
+                7 Miscellaneous
+
+                This agreement is governed by the laws of [Country/Region]. If any provision is deemed illegal, invalid, or unenforceable, that provision shall be considered severed from this agreement, and the remaining provisions shall continue to be valid and binding.
+
+                If you have any questions or comments regarding this agreement, please contact us.
+
+                Copyright © 2023 Alibaba Group. All rights reserved.
+
+
+                FunASR 模型开源协议
+
+                版本号：1.1
+                本版条款修订于 2024-11-20。该日期不代表许可到期日。
+
+                版权所有 (C) 2023 阿里巴巴集团。保留所有权利。
+
+                感谢您选择 FunASR 开源模型。FunASR 开源模型包含一系列免费且开源的工业模型，让大家可以使用、修改、分享和学习该模型。
+
+                为了保证更好的社区合作，我们制定了以下协议，希望您仔细阅读并遵守本协议。
+
+                1 定义
+
+                本协议中，[FunASR 软件]指 FunASR 开源模型权重及其衍生品，包括 Finetune 后的模型；[您]指使用、修改、分享和学习[FunASR 软件]的个人或组织。
+
+                2 许可和限制
+
+                2.1 许可
+
+                您可以在遵守本协议的前提下，自由地使用、复制、修改和分享[FunASR 软件]。
+
+                2.2 限制
+
+                您在使用、复制、修改和分享[FunASR 软件]时，必须注明出处以及作者信息，并保留[FunASR 软件]中相关模型名称。
+
+                3 责任和风险承担
+
+                [FunASR 软件]仅作为参考和学习使用，不对您使用或修改[FunASR 软件]造成的任何直接或间接损失承担任何责任。您对[FunASR 软件]的使用和修改应该自行承担风险。
+
+                4 社区行为准则
+
+                4.1 欢迎交流
+
+                社区欢迎开发者与用户对[FunASR 软件]进行交流讨论。交流中请注意保持友好、礼貌和文明，以促进建设性的讨论和合作。
+
+                4.2 禁止行为
+
+                个人或组织用户不得对[FunASR 软件]进行无端诋毁、恶意抹黑或凭空谩骂。此类行为被视为违反社区合作精神。如被认定从事上述禁止行为，将视为自动放弃本协议下的所有许可。
+
+                5 终止
+
+                如果您违反本协议的任何条款，您的许可将自动终止，您必须停止使用、复制、修改和分享[FunASR 软件]。
+
+                6 修订
+
+                本协议可能会不时更新和修订。修订后的协议将在[FunASR 软件]官方仓库发布，并自动生效。如果您继续使用、复制、修改和分享[FunASR 软件]，即表示您同意修订后的协议。
+
+                7 其他规定
+
+                本协议受到[国家/地区] 的法律管辖。如果任何条款被裁定为不合法、无效或无法执行，则该条款应被视为从本协议中删除，而其余条款应继续有效并具有约束力。
+
+                如果您对本协议有任何问题或意见，请联系我们。
+
+                版权所有 © 2023 阿里巴巴集团。保留所有权利。
+                """);
+
         static final LicenseContent CLDR_NOTICE = new LicenseContent("NOTICE", """
                 CLDR transliteration rules
                 https://www.unicode.org/cldr/
@@ -1290,6 +1554,62 @@ class LicensesDialog extends AboutWebViewDialog {
                 
                 What the lyrics patch stores is the Jyutping reading of each word, taken from
                 jyut6ping3.words.dict.yaml.
+                """);
+
+        static final LicenseContent MFA_MODELS = new LicenseContent("Creative Commons Attribution 4.0", """
+                Montreal Forced Aligner acoustic models
+                https://github.com/MontrealCorpusTools/mfa-models
+
+                Licence: Creative Commons Attribution 4.0 International (CC BY 4.0)
+                https://creativecommons.org/licenses/by/4.0/legalcode
+
+                The English, German, French, Spanish, Portuguese, Korean, Polish,
+                Vietnamese, Russian, Czech, Swedish and Turkish forced-alignment
+                model packs and pronunciation dictionaries the lyrics patch downloads
+                are the pretrained acoustic models of the Montreal Forced Aligner
+                project, used unmodified apart from keeping the files forced
+                alignment needs; the pronunciation lexicon is generated on device
+                from each model's upstream dictionary. The Mandarin zh-large-pinyin
+                model is under its own MIT license (see lars76 Chinese MFA model).
+                """);
+
+        static final LicenseContent WHISPER_NOTICE = mitWithNotes("""
+                OpenAI Whisper
+                https://github.com/openai/whisper
+
+                Copyright (c) 2022 OpenAI
+                """, """
+                The Whisper large-v3-turbo model the lyrics patch downloads for
+                on-device transcription is the sherpa-onnx int8 conversion of
+                OpenAI's distil-whisper / large-v3-turbo checkpoint.
+                """);
+
+        static final LicenseContent UVR_MODELS_NOTICE = mitWithNotes("""
+                Ultimate Vocal Remover models
+                https://github.com/Anjok07/ultimatevocalremovergui
+
+                Copyright (c) 2022 Ultimate Vocal Remover
+                Copyright (c) Anjok07, aufr33 and Kimberley Jensen
+                """, """
+                The vocal separation models the lyrics patch downloads:
+                UVR-MDX-NET Inst HQ 4 by the UVR core developers, in the sherpa-onnx
+                conversion, and Kim Inst by Kimberley Jensen, distributed by the UVR
+                model repository. For Kim Inst, which ships without the metadata
+                sherpa-onnx requires, the patch injects it on-device at first use.
+                The UVR project states that third-party developers using its models
+                should honor the MIT license and credit UVR and its developers; the
+                model hosting repository ships no separate license file, so this
+                notice preserves that attribution.
+                """);
+
+        static final LicenseContent PYANNOTE_NOTICE = mitWithNotes("""
+                pyannote segmentation 3.0
+                https://huggingface.co/pyannote/segmentation-3.0
+
+                Copyright (c) 2023 CNRS
+                """, """
+                The speaker segmentation model the lyrics patch downloads for
+                duet singer identification, as converted for sherpa-onnx.
                 """);
 
         static final LicenseContent SUDACHI_NOTICE = new LicenseContent("NOTICE", """

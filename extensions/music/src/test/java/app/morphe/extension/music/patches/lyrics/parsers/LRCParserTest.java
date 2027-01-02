@@ -55,6 +55,28 @@ public class LRCParserTest {
     }
 
     @Test
+    public void parsesEnhancedLrcWrittenByTranscriptionPipeline() {
+        String lrc = app.morphe.extension.transcribe.LrcFormat.format(
+                java.util.Collections.singletonList(
+                        new app.morphe.extension.transcribe.LyricsLine(1000, 3000, "hello world",
+                                java.util.Arrays.asList(
+                                        new app.morphe.extension.transcribe.WordTiming(
+                                                1000, 1800, "hello", true),
+                                        new app.morphe.extension.transcribe.WordTiming(
+                                                1800, 3000, "world", false)))));
+        List<LyricsLine> lines = LRCParser.parseSynced(lrc);
+        assertEquals(1, lines.size());
+        assertEquals("hello world", lines.get(0).text());
+        assertEquals(2, lines.get(0).words().size());
+        assertEquals("hello", lines.get(0).words().get(0).text());
+        assertEquals(1000L, lines.get(0).words().get(0).startMs());
+        assertEquals(1800L, lines.get(0).words().get(0).endMs());
+        assertEquals("world", lines.get(0).words().get(1).text());
+        assertEquals(1800L, lines.get(0).words().get(1).startMs());
+        assertEquals(3000L, lines.get(0).words().get(1).endMs());
+    }
+
+    @Test
     public void parseSyncedWithWordTiming() {
         List<LyricsLine> lines = LRCParser.parseSynced("[00:01.00]Hello<00:01.25> world");
         assertEquals(1, lines.size());

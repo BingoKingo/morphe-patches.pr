@@ -29,6 +29,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -94,7 +95,9 @@ import app.morphe.extension.music.patches.lyrics.LyricsDisplayState;
 import app.morphe.extension.music.patches.lyrics.LyricsManager;
 import app.morphe.extension.music.patches.lyrics.LyricsMatch;
 import app.morphe.extension.music.patches.lyrics.LyricsPresentation;
+import app.morphe.extension.music.patches.lyrics.SkipSegments;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsAiEndpointConfig;
+import app.morphe.extension.music.patches.lyrics.derive.OfflineTranscription;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsAiEndpointConfig.Feature;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsRomanizer;
 import app.morphe.extension.music.patches.lyrics.derive.LyricsTranslator;
@@ -140,7 +143,8 @@ import app.morphe.extension.shared.ui.ViewAnimations;
  */
 @SuppressLint("ClickableViewAccessibility")
 public final class LyricsPanelView extends FrameLayout
-        implements LyricsManager.Listener, LyricsSearchDialog.Callbacks {
+        implements LyricsManager.Listener, LyricsSearchDialog.Callbacks,
+        TranscriptionController.Host {
 
     private static final float INACTIVE_LINE_ALPHA = LyricsViewSupport.INACTIVE_LINE_ALPHA;
     static final long JUMP_BUTTON_FADE_MS = 200L;
@@ -386,7 +390,9 @@ public final class LyricsPanelView extends FrameLayout
     @Nullable
     private TrackInfo lastKnownTrack;
     private final Runnable refreshLabelResetRunnable = this::updateRefreshLabel;
-    private int transcribeRequestId;
+    /** Transcription routing and runs; this panel only hosts their views and results. */
+    private final TranscriptionController transcriptionController =
+            new TranscriptionController(this);
     private int rubyRequestId;
     /** The ruby language last applied to the lyrics, so a change re-runs and a no-op does not. */
     @Nullable
@@ -394,8 +400,6 @@ public final class LyricsPanelView extends FrameLayout
     /** The lyrics as loaded from the source, before ruby enrichment, so re-applying starts clean. */
     @Nullable
     private Lyrics rawLyrics;
-    /** Set while a run is going, so the affordances can say so before the client knows it. */
-    private boolean transcribeBusy;
     /** The aligned lyrics waiting to be applied, and the track they belong to. */
     @Nullable
     private Lyrics pendingAlignment;
@@ -1468,7 +1472,7 @@ public final class LyricsPanelView extends FrameLayout
             if (context == null) {
                 return;
             }
-            SponsorBlockMusicSubmitDialog.show(context, videoId, startMs, stopMs,
+            SponsorBlockMusicSubmitDialog.showRecorded(context, videoId, startMs, stopMs,
                     offsetRulerView::setOffsetMs, this::applyOffsetUi);
             return;
         }
@@ -1637,10 +1641,8 @@ public final class LyricsPanelView extends FrameLayout
             invalidateTranslate();
             invalidateRomanize();
             // A transcription in flight belongs to the track that just left.
-            transcribeRequestId++;
-            transcribeBusy = false;
+            transcriptionController.invalidate();
             rubyRequestId++;
-            QuickLRCClient.cancel();
             pendingAlignment = null;
             pendingAlignmentTrack = null;
             updateTranscribeAffordances();
@@ -1745,7 +1747,14 @@ public final class LyricsPanelView extends FrameLayout
         applyOffsetUi();
     }
 
-    private static boolean sameLinesExceptSongPart(Lyrics a, Lyrics b) {
+    @Override
+    public void onSnapshotAligned() {
+        // The snapshot applies the measured lead-in as the temporary offset directly; the offset
+        // ruler is revealed by onTemporaryOffsetChanged, so no submit sheet is needed here.
+        Settings.LYRICS_SB_HISTORY_SEEN.save(true);
+    }
+
+    private static boolean sameLinesExceptSongPart(@NonNull Lyrics a, @NonNull Lyrics b) {
         return sameLineStructure(a, b, true);
     }
 
@@ -3418,8 +3427,11 @@ public final class LyricsPanelView extends FrameLayout
         List<String> credits = newLyrics.credits();
         String about = newLyrics.about();
         boolean hasAbout = about != null && !about.isEmpty();
+        // Transcription results invite the same fine-tuning as QuickLRC ones, whichever
+        // route produced them.
         boolean invitesContribution = newLyrics.synced()
-                && QuickLRCClient.PROVIDER_NAME.equals(newLyrics.providerName());
+                && (QuickLRCClient.PROVIDER_NAME.equals(newLyrics.providerName())
+                    || OfflineTranscription.isProviderName(newLyrics.providerName()));
 
         List<String> lines = new ArrayList<>();
         if (songwriters != null && !songwriters.isEmpty()) {
@@ -4890,8 +4902,11 @@ public final class LyricsPanelView extends FrameLayout
             return false;
         }
         emptyStateInstrumental = instrumental;
+        final boolean localRoute = transcriptionController.isLocalRoute(getContext());
+        final boolean canTranscribe = !instrumental
+                && (localRoute || transcriptionController.canOfferQuickLrc());
         // Without the button it is only a text, which must not react to touches.
-        transcribePromptView.setEnabled(!instrumental && QuickLRCClient.isConfigured());
+        transcribePromptView.setEnabled(canTranscribe);
         transcribePromptView.setVisibility(VISIBLE);
         updateEmptyStateText();
         progressBar.setVisibility(GONE);
@@ -4911,9 +4926,11 @@ public final class LyricsPanelView extends FrameLayout
             final int subtitle = Math.floorMod(track.title().hashCode(), INSTRUMENTAL_SUBTITLE_KEYS.length);
             appendEmptyStateSubtitle(text, str(INSTRUMENTAL_SUBTITLE_KEYS[subtitle]));
         } else if (transcribePromptView.isEnabled()) {
-            appendEmptyStateTitle(text, str(transcribeBusy || QuickLRCClient.isRunning()
+            appendEmptyStateTitle(text, str(transcriptionController.isRunning()
                     ? "morphe_music_lyrics_transcribe_working"
-                    : "morphe_music_lyrics_transcribe_prompt"), 18);
+                    : transcriptionController.isLocalRoute(getContext())
+                      ? "morphe_music_lyrics_transcribe_local_prompt"
+                      : "morphe_music_lyrics_transcribe_prompt"), 18);
         } else {
             appendEmptyStateTitle(text, str("morphe_music_lyrics_none_available"), 18);
             if (refreshView != null) {
@@ -4983,7 +5000,7 @@ public final class LyricsPanelView extends FrameLayout
     // stops. The search dialog's button runs through here too, which is what keeps the two
     // affordances from disagreeing about what is in flight.
     private void onTranscribePromptClicked() {
-        if (QuickLRCClient.isRunning()) {
+        if (transcriptionController.isRunning()) {
             cancelTranscription(true);
             return;
         }
@@ -4992,56 +5009,63 @@ public final class LyricsPanelView extends FrameLayout
 
     @Override
     public void cancelTranscription(boolean announce) {
-        transcribeRequestId++;
-        transcribeBusy = false;
-        QuickLRCClient.cancel();
+        transcriptionController.cancel(announce);
         pendingAlignment = null;
         pendingAlignmentTrack = null;
-        if (announce) {
-            Utils.showToastShort(str("morphe_music_lyrics_transcribe_cancelled"));
-        }
         updateTranscribeAffordances();
     }
 
     @Override
-    public void startTranscription(@Nullable String lyrics) {
-        TrackInfo track = LyricsManager.getInstance().getCurrentTrack();
-        String videoId = VideoInformation.getVideoId();
-        if (track == null || videoId == null || videoId.isEmpty()) {
-            Utils.showToastShort(str("morphe_music_lyrics_transcribe_local_unsupported"));
-            return;
-        }
-        if (!QuickLRCClient.isConfigured()) {
-            return;
-        }
-
-        final int requestId = ++transcribeRequestId;
-        transcribeBusy = true;
+    public void onTranscriptionStateChanged() {
         updateTranscribeAffordances();
+    }
 
-        QuickLRCClient.transcribe(videoId, lyrics == null ? "" : lyrics.trim(),
-                () -> requestId == transcribeRequestId,
-                (result, failure) -> {
-                    if (requestId != transcribeRequestId) {
-                        return;
-                    }
-                    transcribeBusy = false;
-                    if (failure != null) {
-                        if (failure != QuickLRCClient.Failure.CANCELLED) {
-                            toastError(str(failure == QuickLRCClient.Failure.OUT_OF_CREDITS
-                                    ? "morphe_music_lyrics_transcribe_out_of_credits"
-                                    : "morphe_music_lyrics_transcribe_failed"));
-                        }
-                        updateTranscribeAffordances();
-                        return;
-                    }
-                    if (result == null) {
-                        toastError(str("morphe_music_lyrics_transcribe_failed"));
-                        updateTranscribeAffordances();
-                        return;
-                    }
-                    onTranscriptionReady(result, track);
-                });
+    @Override
+    public void onTranscriptionFinished(Lyrics result, TrackInfo track) {
+        onTranscriptionReady(result, track);
+    }
+
+    @Override
+    public void onTranscriptionStage(String stage) {
+        showTranscribeStage(stage);
+    }
+
+    @Override
+    public boolean canOfferTranscription() {
+        return transcriptionController.canOffer(getContext());
+    }
+
+    @Override
+    public boolean useLocalTranscription() {
+        return transcriptionController.isLocalRoute(getContext());
+    }
+
+    @Override
+    public boolean useLocalAlignment() {
+        return useLocalTranscription() && alignableLyrics() != null;
+    }
+
+    /**
+     * The shown lyrics when they are line-timed and still have a wordless line to align
+     * words into; fully word-timed lyrics need no alignment run.
+     */
+    @Nullable
+    private Lyrics alignableLyrics() {
+        if (lyrics == null || !lyrics.synced() || lyrics.lines() == null
+                || lyrics.lines().isEmpty()) {
+            return null;
+        }
+        for (LyricsLine line : lyrics.lines()) {
+            if (!line.hasWords()) {
+                return lyrics;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public void startTranscription(@Nullable String lyrics) {
+        transcriptionController.start(lyrics, alignableLyrics(), getContext());
     }
 
     /**
@@ -5082,8 +5106,24 @@ public final class LyricsPanelView extends FrameLayout
         updateTranscribeAffordances();
     }
 
+    /** Shows the running local transcription stage. */
+    private void showTranscribeStage(String stage) {
+        if (!transcribePromptView.isEnabled() || transcribePromptView.getVisibility() != VISIBLE) {
+            return;
+        }
+        String resource = switch (stage) {
+            case "separating" -> "morphe_music_lyrics_local_stage_separating";
+            case "detecting" -> "morphe_music_lyrics_local_stage_detecting";
+            case "transcribing" -> "morphe_music_lyrics_local_stage_transcribing";
+            case "aligning" -> "morphe_music_lyrics_local_stage_aligning";
+            case "diarizing" -> "morphe_music_lyrics_local_stage_diarizing";
+            default -> "morphe_music_lyrics_local_stage_decoding";
+        };
+        transcribePromptView.setText(str(resource));
+    }
+
     private void updateTranscribeAffordances() {
-        final boolean running = transcribeBusy || QuickLRCClient.isRunning();
+        final boolean running = transcriptionController.isRunning();
         updateEmptyStateText();
         // A pending result is offered in the search dialog; taking this tap instead made the
         // button read as dead.
@@ -5093,7 +5133,11 @@ public final class LyricsPanelView extends FrameLayout
                     ? str("morphe_music_lyrics_transcribe_apply_align")
                     : running
                       ? str("morphe_music_lyrics_transcribe_aligning")
-                      : str("morphe_music_lyrics_transcribe_align"));
+                      : str(useLocalAlignment()
+                            ? "morphe_music_lyrics_transcribe_local_align_prompt"
+                            : transcriptionController.isLocalRoute(getContext())
+                              ? "morphe_music_lyrics_transcribe_local_prompt"
+                              : "morphe_music_lyrics_transcribe_align"));
         }
         updateSectionButton();
     }
@@ -5160,7 +5204,7 @@ public final class LyricsPanelView extends FrameLayout
         // result already back is kept, since reopening the dialog still offers it.
         dialogAlignButton = null;
         dialogSectionButton = null;
-        if (transcribeBusy || QuickLRCClient.isRunning()) {
+        if (transcriptionController.isRunning()) {
             cancelTranscription(false);
         }
     }
@@ -5177,6 +5221,40 @@ public final class LyricsPanelView extends FrameLayout
         if (BaseSettings.DEBUG_TOAST_ON_ERROR.get()) {
             Utils.showToastShort(message);
         }
+    }
+
+    @Override
+    public void openSponsorBlockPresets() {
+        Context context = getContext();
+        if (context == null) {
+            return;
+        }
+        LyricsManager manager = LyricsManager.getInstance();
+        String videoId = manager.skipSegmentsVideoId();
+        if (videoId == null) {
+            toastError(str("morphe_music_lyrics_sb_no_video"));
+            return;
+        }
+        SponsorBlockMusicSubmitDialog.showPresets(context, videoId, offsetRulerView::setOffsetMs,
+                this::applyOffsetUi);
+    }
+
+    @Override
+    public boolean hasUnseenHistory() {
+        LyricsManager manager = LyricsManager.getInstance();
+        String videoId = manager.skipSegmentsVideoId();
+        if (videoId == null) {
+            return false;
+        }
+        // Cheap peek first; a background fetch makes the dot appear on the next open when the
+        // segments were not downloaded yet.
+        java.util.List<SkipSegments.Seg> segs = SkipSegments.peek(videoId,
+                VideoInformation.getVideoLength());
+        if (segs != null && !segs.isEmpty()) {
+            return true;
+        }
+        SkipSegments.prefetch(videoId);
+        return false;
     }
 
     private void updateRefreshLabel() {

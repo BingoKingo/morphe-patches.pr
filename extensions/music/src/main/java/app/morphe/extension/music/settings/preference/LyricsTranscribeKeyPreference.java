@@ -89,6 +89,10 @@ public class LyricsTranscribeKeyPreference extends Preference {
                 str("morphe_music_token_dialog_get_token"),
                 () -> Utils.openLink(DASHBOARD_URL)));
 
+        ThemedInput.addButton(content, CustomDialog.createButton(context,
+                str("morphe_music_lyrics_transcribe_local_prompt"),
+                () -> LocalTranscribeModelsPreference.showModelsDialog(activity)));
+
         CustomDialog customDialog = new CustomDialog.Builder(context)
                 .setTitle(str("morphe_music_lyrics_transcribe_key_title"))
                 .setOkButton(str("morphe_settings_save"), () -> {
